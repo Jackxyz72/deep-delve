@@ -7,10 +7,13 @@ import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { MODE, createGame } from './game.js';
 import { stageShot } from './shots.js';
+import { B } from './config.js';
+import { HEART_ROOM } from './worldgen.js';
 
 const THREE = window.THREE;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
+const testMode = params.get('test') === '1';
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 const seed = Number.isInteger(seedParam) ? seedParam : 7;
 
@@ -57,7 +60,14 @@ function runGame() {
   canvas.addEventListener('click', () => {
     if (game.mode === MODE.PAUSED) begin();
   });
+  const endSheet = document.getElementById('end');
+  endSheet.addEventListener('click', () => {
+    audio.unlock();
+    game.reset();
+    input.requestLock();
+  });
   hud.again.addEventListener('click', (event) => {
+    // the sheet itself already restarts; keep the click from firing twice
     event.stopPropagation();
     audio.unlock();
     game.reset();
@@ -89,6 +99,38 @@ function runGame() {
   requestAnimationFrame(frame);
 }
 
+// A deterministic harness for the scripted verification: no animation frame
+// loop and no pointer lock, so the test drives every step itself.
+function runTest() {
+  const input = {
+    state: { slot: 0, yaw: 0, pitch: 0 },
+    move: () => ({ forward: 0, strafe: 0, jump: false, sprint: false }),
+    takeClicks: () => ({}),
+    takeClaim: () => false,
+    isLocked: () => true,
+  };
+  window.__test = {
+    game,
+    hud,
+    renderer,
+    input,
+    B,
+    HEART_ROOM,
+    advance(seconds, dt = 1 / 60) {
+      const steps = Math.max(1, Math.round(seconds / dt));
+      for (let i = 0; i < steps; i += 1) game.update(dt, input);
+      return steps;
+    },
+    step(dt = 1 / 60) {
+      game.update(dt, input);
+    },
+    draw() {
+      renderer.draw();
+    },
+  };
+  window.__testReady = true;
+}
+
 function load() {
   const done = game.loadStep(12);
   const progress = game.chunks.total === 0 ? 1 : 1 - game.chunks.pending / game.chunks.total;
@@ -99,6 +141,7 @@ function load() {
     hud.setLoading(1);
     hud.hideLoading();
     if (shot) runShot(shot);
+    else if (testMode) runTest();
     else runGame();
   }
 }
