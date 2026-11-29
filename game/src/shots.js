@@ -7,7 +7,7 @@ import { miraAmbient } from './comms.js';
 
 export const SHOTS = {
   start: 'the camp and the shaft from above',
-  camp: 'first person at the camp',
+  darkdeep: 'a sapphire vault in the dark',
   hollows: 'a torch in the Crystal Hollows',
   heart: 'the Heart of the Mountain',
 };
@@ -27,19 +27,21 @@ export function stageShot(name, game) {
   hud.showTitle(false);
   hud.hideEnd();
 
-  if (name === 'camp') {
-    player.x = 24.2;
-    player.y = STAND_Y;
-    player.z = 33.2;
-    player.yaw = 0.3;
-    player.pitch = -0.03;
-    player.gems = { amber: 0, sapphire: 0, emerald: 0, opal: 0 };
+  if (name === 'darkdeep') {
+    // Inside the dark vault: the face of a sapphire vein a few metres off, the
+    // rest of the chamber black past the lamp's reach.
+    player.x = 12.4;
+    player.y = 167;
+    player.z = 30.4;
+    player.yaw = -1.39;
+    player.pitch = -0.11;
+    player.gems = { amber: 2, sapphire: 6, emerald: 0, opal: 0 };
   } else if (name === 'hollows') {
-    player.x = 20.5;
+    player.x = 23.5;
     player.y = 103.2;
     player.z = 27.5;
-    player.yaw = -0.25;
-    player.pitch = 0.06;
+    player.yaw = -0.38;
+    player.pitch = -0.03;
     player.gems = { amber: 4, sapphire: 9, emerald: 7, opal: 3 };
   } else if (name === 'heart') {
     // Close in on the gem, so it hangs above its gold-trimmed plinth.
@@ -58,10 +60,11 @@ export function stageShot(name, game) {
   hud.setTorches(player.torches);
   hud.setSlot(0);
 
-  // The panel and the radio must belong to this depth, not to the camp: a
-  // tremor building at 205 m, a magma surge on the Heart's floor at 297 m.
+  // The panel and the radio must belong to this depth, not to the camp: steady
+  // rock in the Darkdeep, a tremor building at 205 m, a magma surge at 297 m.
   hud.setComms(miraAmbient(player.depth));
-  if (name === 'hollows') hud.setHazard(game.hazard.stage(player.depth, 'tremor'));
+  if (name === 'darkdeep') hud.setHazard(game.hazard.stage(player.depth, 'stable'));
+  else if (name === 'hollows') hud.setHazard(game.hazard.stage(player.depth, 'tremor'));
   else if (name === 'heart') hud.setHazard(game.hazard.stage(player.depth, 'lava'));
 
   game.stageStill();

@@ -254,6 +254,14 @@ export function createHazard({ world, applyEdit, markCells, random = Math.random
       total = 1;
       surgeWarnLeft = 0;
       surgeLeft = Math.round((HAZARD.lavaWarn + HAZARD.lavaFor) * 0.65);
+    } else if (kind === PHASE.STABLE) {
+      // Between tremors, under the tremor line: still rock, but the panel
+      // knows the clock is running.
+      surgeLeft = 0;
+      surgeWarnLeft = 0;
+      phase = PHASE.STABLE;
+      timer = 6.4;
+      total = 11;
     } else {
       surgeLeft = 0;
       surgeWarnLeft = 0;
