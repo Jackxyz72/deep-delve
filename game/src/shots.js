@@ -27,11 +27,11 @@ export function stageShot(name, game) {
   hud.hideEnd();
 
   if (name === 'camp') {
-    player.x = 20.5;
+    player.x = 24.2;
     player.y = STAND_Y;
-    player.z = 32.4;
-    player.yaw = 0;
-    player.pitch = -0.02;
+    player.z = 33.2;
+    player.yaw = 0.3;
+    player.pitch = -0.03;
     player.gems = { amber: 0, sapphire: 0, emerald: 0, opal: 0 };
   } else if (name === 'hollows') {
     player.x = 20.5;
@@ -42,11 +42,12 @@ export function stageShot(name, game) {
     player.gems = { amber: 4, sapphire: 9, emerald: 7, opal: 3 };
     player.depth = Math.max(0, STAND_Y - player.y);
   } else if (name === 'heart') {
+    // Close in on the gem, so it fills the frame above its gold-trimmed plinth.
     player.x = 20.5;
-    player.y = 9;
-    player.z = 19.5;
-    player.yaw = Math.PI;
-    player.pitch = 0.26;
+    player.y = 11.2;
+    player.z = 35.2;
+    player.yaw = 0;
+    player.pitch = 0.08;
     player.gems = { amber: 4, sapphire: 9, emerald: 12, opal: 6 };
     player.depth = Math.max(0, STAND_Y - player.y);
   }

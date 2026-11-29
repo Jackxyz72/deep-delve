@@ -62,6 +62,26 @@ export const B = {
   BEDROCK: 21,
   HEART: 22,
   ASH: 23,
+  GOLD: 24,
+};
+
+/**
+ * Surface styles the mesher hands to the fragment shader, so every block face
+ * gets its own procedural grain (no image files anywhere).
+ */
+export const TEX = {
+  ROCK: 0,
+  GRASS: 1,
+  DIRT: 2,
+  WOOD: 3,
+  PLANK: 4,
+  SOFT: 5,
+  GLASS: 6,
+  FABRIC: 7,
+  METAL: 8,
+  GRAVEL: 9,
+  GLOW: 10,
+  BEDROCK: 11,
 };
 
 // name, colour, solid (collides), opaque (blocks light), emit (light level),
@@ -78,33 +98,64 @@ const def = (id, name, color, opts = {}) => ({
   loose: opts.loose ?? false,
   gem: opts.gem ?? null,
   shape: opts.shape ?? 'cube',
+  tex: opts.tex ?? TEX.ROCK,
+  // Ore is carved as a vein through its host rock: the mesh takes the host's
+  // grain and colour, and the shader blends this block's hue back in.
+  host: opts.host ?? 0,
+  // Crystal ore also grows little glowing clusters out of its faces.
+  crystal: opts.crystal ?? false,
 });
 
 export const BLOCKS = [
   def(B.AIR, 'Air', 0x000000, { solid: false, opaque: false }),
-  def(B.GRASS, 'Grass', 0x64a83e),
-  def(B.DIRT, 'Dirt', 0x7c5333),
-  def(B.WOOD, 'Timber', 0x6a4525),
-  def(B.PLANK, 'Plank', 0xb08148),
-  def(B.STONE, 'Stone', 0x6d7280),
-  def(B.CLAY, 'Sunstone Clay', 0xb1714e),
-  def(B.SANDSTONE, 'Sandstone', 0xd8b274),
-  def(B.AMBER, 'Amber Ore', 0xe3a63b, { emit: 6, glow: 0.85, gem: 'amber' }),
-  def(B.DARKSTONE, 'Dark Stone', 0x2b2f3c),
-  def(B.SAPPHIRE, 'Sapphire Ore', 0x3f72e6, { emit: 8, glow: 0.9, gem: 'sapphire' }),
-  def(B.EMERALD, 'Emerald Ore', 0x36e7a0, { emit: 9, glow: 0.9, gem: 'emerald' }),
-  def(B.OPAL, 'Void Opal', 0xb78cff, { emit: 11, glow: 0.95, gem: 'opal' }),
-  def(B.OBSIDIAN, 'Obsidian', 0x1c182a),
-  def(B.LAVA, 'Lava', 0xff7a24, { solid: false, opaque: false, emit: 13, glow: 1, shape: 'liquid' }),
-  def(B.TORCH, 'Torch', 0xffc766, { solid: false, opaque: false, emit: 14, glow: 1, shape: 'slim' }),
-  def(B.GRAVEL, 'Gravel', 0x6f6759, { loose: true }),
-  def(B.CRAG, 'Crag Stone', 0x3d4150, { loose: true }),
-  def(B.CRATE, 'Crate', 0x8d5c2c),
-  def(B.TENT, 'Tent Canvas', 0xd9cdaa),
-  def(B.LANTERN, 'Lantern', 0xffdb8f, { emit: 15, glow: 1 }),
-  def(B.BEDROCK, 'Bedrock', 0x101118),
-  def(B.HEART, 'Heart of the Mountain', 0xff4fb2, { emit: 15, glow: 1 }),
-  def(B.ASH, 'Ash', 0x4a4048, { solid: false, opaque: false, shape: 'slim' }),
+  def(B.GRASS, 'Grass', 0x64a83e, { tex: TEX.GRASS }),
+  def(B.DIRT, 'Dirt', 0x7c5333, { tex: TEX.DIRT }),
+  def(B.WOOD, 'Timber', 0x6a4525, { tex: TEX.WOOD }),
+  def(B.PLANK, 'Plank', 0xb08148, { tex: TEX.PLANK }),
+  def(B.STONE, 'Stone', 0x6d7280, { tex: TEX.ROCK }),
+  def(B.CLAY, 'Sunstone Clay', 0xb1714e, { tex: TEX.SOFT }),
+  def(B.SANDSTONE, 'Sandstone', 0xd8b274, { tex: TEX.SOFT }),
+  def(B.AMBER, 'Amber Ore', 0xe3a63b, { emit: 4, gem: 'amber', host: B.CLAY }),
+  def(B.DARKSTONE, 'Dark Stone', 0x2b2f3c, { tex: TEX.ROCK }),
+  def(B.SAPPHIRE, 'Sapphire Ore', 0x3f72e6, {
+    emit: 5,
+    gem: 'sapphire',
+    host: B.DARKSTONE,
+    crystal: true,
+  }),
+  def(B.EMERALD, 'Emerald Ore', 0x36e7a0, {
+    emit: 6,
+    gem: 'emerald',
+    host: B.STONE,
+    crystal: true,
+  }),
+  def(B.OPAL, 'Void Opal', 0xb78cff, { emit: 7, gem: 'opal', host: B.STONE, crystal: true }),
+  def(B.OBSIDIAN, 'Obsidian', 0x1c182a, { tex: TEX.GLASS }),
+  def(B.LAVA, 'Lava', 0xff7a24, {
+    solid: false,
+    opaque: false,
+    emit: 13,
+    glow: 1,
+    shape: 'liquid',
+    tex: TEX.GLOW,
+  }),
+  def(B.TORCH, 'Torch', 0xffc766, {
+    solid: false,
+    opaque: false,
+    emit: 14,
+    glow: 1,
+    shape: 'slim',
+    tex: TEX.GLOW,
+  }),
+  def(B.GRAVEL, 'Gravel', 0x6f6759, { loose: true, tex: TEX.GRAVEL }),
+  def(B.CRAG, 'Crag Stone', 0x3d4150, { loose: true, tex: TEX.GRAVEL }),
+  def(B.CRATE, 'Crate', 0x8d5c2c, { tex: TEX.PLANK }),
+  def(B.TENT, 'Tent Canvas', 0xd9cdaa, { tex: TEX.FABRIC }),
+  def(B.LANTERN, 'Lantern', 0xffdb8f, { emit: 15, glow: 1, tex: TEX.METAL }),
+  def(B.BEDROCK, 'Bedrock', 0x101118, { tex: TEX.BEDROCK }),
+  def(B.HEART, 'Heart of the Mountain', 0xff4fb2, { emit: 15, glow: 1, tex: TEX.GLOW }),
+  def(B.ASH, 'Ash', 0x4a4048, { solid: false, opaque: false, shape: 'slim', tex: TEX.GRAVEL }),
+  def(B.GOLD, 'Gold Trim', 0xe8b64c, { emit: 2, glow: 0.25, tex: TEX.METAL }),
 ];
 
 /**

@@ -16,7 +16,7 @@ import {
   TORCHES,
   stratumAt,
 } from './config.js';
-import { CAMP_X, CAMP_Z, HEART, SPAWN, generateWorld } from './worldgen.js';
+import { CAMP_X, CAMP_Z, HEART_GEM, SPAWN, generateWorld } from './worldgen.js';
 import { createPlayer, eyeHeight, stepPlayer } from './player.js';
 import { applyEdit, buildLight } from './light.js';
 import { lookVector, placeCell, raycast, unbreakable } from './editing.js';
@@ -379,11 +379,13 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
   // --- frame ----------------------------------------------------------------
 
   function titleCamera(time) {
-    const angle = Math.PI * 0.5 + Math.sin(time * 0.09) * 0.42;
-    const radius = 20;
+    // Low over the south meadow, looking into the dusk with the camp and the
+    // glowing shaft in the middle of the frame.
+    const angle = Math.PI * 0.5 + Math.sin(time * 0.09) * 0.28;
+    const radius = 16.5;
     return {
       x: CAMP_X + 0.5 + Math.cos(angle) * radius,
-      y: STAND_Y + 13 + Math.sin(time * 0.13) * 0.6,
+      y: STAND_Y + 8.2 + Math.sin(time * 0.13) * 0.5,
       z: CAMP_Z + 0.5 + Math.sin(angle) * radius,
     };
   }
@@ -406,7 +408,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       const dz = CAMP_Z + 0.5 - eye.z;
       const dist = Math.hypot(dx, dz);
       const yaw = Math.atan2(-dx, -dz);
-      const pitch = Math.atan2(STAND_Y - 1 - eye.y, dist);
+      const pitch = Math.atan2(STAND_Y + 1 - eye.y, dist);
       renderer.setView(eye, yaw, pitch);
       renderer.setDepth(0);
       renderer.setTarget(null);
@@ -515,7 +517,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       else hud.setComms(miraAmbient(player.depth));
     }
 
-    const heartCenter = { x: HEART.x + 0.5, y: HEART.y + 0.4, z: HEART.z + 0.5 };
+    const heartCenter = HEART_GEM;
     const eye = eyePosition(0);
     heartDistance = Math.hypot(eye.x - heartCenter.x, eye.y - heartCenter.y, eye.z - heartCenter.z);
     if (heartDistance < 4.2 && input.takeClaim()) claim();

@@ -44,9 +44,13 @@ export function createChunks(world, material, THREE) {
     }
     const geometry = entry.mesh.geometry;
     geometry.setAttribute('position', new THREE.BufferAttribute(geo.positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(geo.normals, 3));
     geometry.setAttribute('aColor', new THREE.BufferAttribute(geo.colors, 3));
     geometry.setAttribute('aLight', new THREE.BufferAttribute(geo.lights, 1));
     geometry.setAttribute('aGlow', new THREE.BufferAttribute(geo.glows, 1));
+    geometry.setAttribute('aTex', new THREE.BufferAttribute(geo.texs, 1));
+    geometry.setAttribute('aOre', new THREE.BufferAttribute(geo.ore, 1));
+    geometry.setAttribute('aOreColor', new THREE.BufferAttribute(geo.oreColors, 3));
     geometry.setIndex(new THREE.BufferAttribute(geo.indices, 1));
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();

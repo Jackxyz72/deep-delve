@@ -26,6 +26,8 @@ export const SHAFT = { x0: 19, x1: 21, z0: 19, z1: 21 };
 /** Where the Heart waits: the block cell, and the hall around it. */
 export const HEART = { x: 20, y: 11, z: 30 };
 export const HEART_ROOM = { x0: 6, x1: 33, y0: 8, y1: 24, z0: 6, z1: 35 };
+/** The Heart's gem floats above its plinth here, drawn bigger than its block. */
+export const HEART_GEM = { x: HEART.x + 0.5, y: HEART.y + 2.2, z: HEART.z + 0.5 };
 
 const BAND = {
   topsoil: [268, 307],
@@ -87,6 +89,19 @@ function studWalls(world, place, cells, rnd, depth, chance) {
     else if (depth >= 100) ore = B.SAPPHIRE;
     else if (depth >= 40) ore = B.AMBER;
     if (ore !== B.AIR) place(nx, ny, nz, ore);
+  }
+}
+
+/** Stud the floor of a Crystal Hollows chamber with crystal-bearing rock. */
+function studFloor(world, place, cells, rnd, chance) {
+  for (const i of cells) {
+    if (rnd() > chance) continue;
+    const x = i % SIZE_X;
+    const y = Math.floor(i / (SIZE_X * SIZE_Z));
+    const z = Math.floor(i / SIZE_X) % SIZE_Z;
+    if (world.get(x, y, z) !== B.AIR) continue;
+    if (!world.opaque(x, y - 1, z) || world.get(x, y - 1, z) === B.BEDROCK) continue;
+    place(x, y - 1, z, rnd() < 0.55 ? B.EMERALD : B.OPAL);
   }
 }
 
@@ -161,6 +176,7 @@ export function generateWorld(seed = 7) {
   studWalls(world, place, darkVault, rnd, 135, 0.14);
   studWalls(world, place, crystalRoom, rnd, 200, 0.09);
   studWalls(world, place, heartRoom, rnd, 290, 0.05);
+  studFloor(world, place, crystalRoom, rnd, 0.05);
 
   // 4. The open shaft, straight down from the camp into the Heart's hall.
   for (let y = HEART_ROOM.y1 + 1; y <= STAND_Y; y += 1) {
@@ -220,19 +236,42 @@ export function generateWorld(seed = 7) {
     }
   }
 
-  // 7. The Heart itself, on a stepped obsidian plinth.
+  // 7. The Heart itself, on a stepped obsidian plinth dressed with gold trim.
   for (let dz = -2; dz <= 2; dz += 1) {
     for (let dx = -2; dx <= 2; dx += 1) {
-      place(HEART.x + dx, HEART_ROOM.y0, HEART.z + dz, B.OBSIDIAN);
-      if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-        place(HEART.x + dx, HEART_ROOM.y0 + 1, HEART.z + dz, B.OBSIDIAN);
-        place(HEART.x + dx, HEART_ROOM.y0 + 2, HEART.z + dz, B.OBSIDIAN);
+      const ring = Math.max(Math.abs(dx), Math.abs(dz));
+      const x = HEART.x + dx;
+      const z = HEART.z + dz;
+      place(x, HEART_ROOM.y0, z, ring === 2 ? B.GOLD : B.OBSIDIAN);
+      if (ring <= 1) {
+        place(x, HEART_ROOM.y0 + 1, z, ring === 1 ? B.GOLD : B.OBSIDIAN);
+        place(x, HEART_ROOM.y0 + 2, z, ring === 1 ? B.GOLD : B.OBSIDIAN);
       }
     }
   }
   place(HEART.x, HEART.y, HEART.z, B.HEART);
 
-  // Obsidian pillars and sconces around the hall.
+  // Lava channels run out from the plinth in four arms, banked in obsidian, with
+  // a dry walk south to the shaft's landing.
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
+    for (let r = 3; r <= 10; r += 1) {
+      const x = HEART.x + dx * r;
+      const z = HEART.z + dz * r;
+      if (x < HEART_ROOM.x0 || x > HEART_ROOM.x1 || z < HEART_ROOM.z0 || z > HEART_ROOM.z1) break;
+      if (world.get(x, HEART_ROOM.y0 - 1, z) === B.AIR) break;
+      const dry = Math.abs(x - CAMP_X) <= 1 && z >= CAMP_Z - 2 && z <= HEART.z - 1;
+      if (dry) continue;
+      place(x, HEART_ROOM.y0, z, B.LAVA);
+      place(x, HEART_ROOM.y0 - 1, z, B.OBSIDIAN);
+    }
+  }
+
+  // Obsidian pillars and sconces around the hall, gold-banded under the lamps.
   for (const [px, pz] of [
     [HEART_ROOM.x0 + 2, HEART_ROOM.z0 + 2],
     [HEART_ROOM.x1 - 2, HEART_ROOM.z0 + 2],
@@ -240,7 +279,20 @@ export function generateWorld(seed = 7) {
     [HEART_ROOM.x1 - 2, HEART_ROOM.z1 - 2],
   ]) {
     for (let y = HEART_ROOM.y0; y < HEART_ROOM.y1 - 1; y += 1) place(px, y, pz, B.OBSIDIAN);
+    place(px, HEART_ROOM.y1 - 3, pz, B.GOLD);
+    place(px, HEART_ROOM.y1 - 2, pz, B.GOLD);
     place(px, HEART_ROOM.y1 - 1, pz, B.LANTERN);
+  }
+
+  // Four braziers flanking the plinth, close enough to light the gem.
+  for (const [bx, bz] of [
+    [HEART.x - 6, HEART.z - 6],
+    [HEART.x + 6, HEART.z - 6],
+    [HEART.x - 6, HEART.z + 6],
+    [HEART.x + 6, HEART.z + 6],
+  ]) {
+    for (let h = 0; h < 3; h += 1) place(bx, HEART_ROOM.y0 + h, bz, h === 1 ? B.GOLD : B.OBSIDIAN);
+    place(bx, HEART_ROOM.y0 + 3, bz, B.LANTERN);
   }
   for (let x = HEART_ROOM.x0 + 2; x < HEART_ROOM.x1 - 1; x += 5) {
     place(x, HEART_ROOM.y0 + 4, HEART_ROOM.z0, B.TORCH);
@@ -358,4 +410,49 @@ function buildCamp(place, world) {
   place(24, STAND_Y, 27, B.WOOD);
   place(25, STAND_Y, 27, B.WOOD);
   place(24, STAND_Y + 1, 27, B.WOOD);
+
+  // A worn dirt path from the south meadow up to the shaft collar.
+  for (let z = 22; z <= 33; z += 1) {
+    const x = 23 + (z % 3 === 0 ? 1 : 0);
+    place(x, SURFACE_Y, z, B.DIRT);
+    if (z % 2 === 0) place(x - 1, SURFACE_Y, z, B.DIRT);
+  }
+  for (let x = 22; x <= 24; x += 1) {
+    place(x, SURFACE_Y, 21, B.DIRT);
+    place(x, SURFACE_Y, 22, B.DIRT);
+  }
+
+  // A fence line around the south edge of the camp, with a gate for the path.
+  for (let x = 8; x <= 32; x += 1) {
+    if (x >= 21 && x <= 25) continue;
+    if (x % 2 === 0) {
+      place(x, STAND_Y, 34, B.WOOD);
+      place(x, STAND_Y + 1, 34, B.WOOD);
+    } else {
+      place(x, STAND_Y + 1, 34, B.PLANK);
+    }
+  }
+  for (let z = 26; z <= 34; z += 1) {
+    if (z % 2 === 0) {
+      place(8, STAND_Y, z, B.WOOD);
+      place(8, STAND_Y + 1, z, B.WOOD);
+    } else {
+      place(8, STAND_Y + 1, z, B.PLANK);
+    }
+  }
+
+  // A barrel by the crates, and a stack of cut planks by the path.
+  place(15, STAND_Y, 25, B.CRATE);
+  place(16, STAND_Y, 25, B.CRATE);
+  place(15, STAND_Y + 1, 25, B.WOOD);
+  place(16, STAND_Y + 1, 25, B.WOOD);
+  for (let dx = 0; dx < 3; dx += 1) place(24 + dx, STAND_Y, 26, B.PLANK);
+  place(24, STAND_Y + 1, 26, B.PLANK);
+  place(25, STAND_Y + 1, 26, B.PLANK);
+
+  // Lanterns slung from the headframe's crown beams over the shaft.
+  place(SHAFT.x0, STAND_Y + 6, SHAFT.z0 - 1, B.LANTERN);
+  place(SHAFT.x1, STAND_Y + 6, SHAFT.z0 - 1, B.LANTERN);
+  place(SHAFT.x0, STAND_Y + 6, SHAFT.z1 + 1, B.LANTERN);
+  place(SHAFT.x1, STAND_Y + 6, SHAFT.z1 + 1, B.LANTERN);
 }

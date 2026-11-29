@@ -26,15 +26,13 @@ const game = createGame({ seed, THREE, renderer, hud, audio });
 function runShot(name) {
   stageShot(name, game);
   const input = createInput(canvas);
-  let painted = 0;
-  function paint() {
+  // Paint in place rather than across animation frames, so a screenshot never
+  // races a throttled requestAnimationFrame.
+  for (let i = 0; i < 2; i += 1) {
     game.update(0, input);
     renderer.draw();
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
   }
-  requestAnimationFrame(paint);
+  window.__shotReady = true;
 }
 
 function runGame() {
@@ -131,21 +129,35 @@ function runTest() {
   window.__testReady = true;
 }
 
+function finishLoad() {
+  hud.setLoading(1);
+  hud.hideLoading();
+  if (shot) runShot(shot);
+  else if (testMode) runTest();
+  else runGame();
+}
+
 function load() {
   const done = game.loadStep(12);
   const progress = game.chunks.total === 0 ? 1 : 1 - game.chunks.pending / game.chunks.total;
   hud.setLoading(Math.max(0.04, Math.min(1, progress)));
-  if (!done) {
-    requestAnimationFrame(load);
-  } else {
-    hud.setLoading(1);
-    hud.hideLoading();
-    if (shot) runShot(shot);
-    else if (testMode) runTest();
-    else runGame();
-  }
+  if (!done) requestAnimationFrame(load);
+  else finishLoad();
 }
 
 window.__game = game;
 window.__renderer = renderer;
-requestAnimationFrame(load);
+
+// Staged screenshots and the test harness must not depend on animation frames
+// (a headless tab may pause them): drive the load on a timer instead, in small
+// slices so no single task holds the whole column.
+function pump() {
+  const done = game.loadStep(24);
+  const progress = game.chunks.total === 0 ? 1 : 1 - game.chunks.pending / game.chunks.total;
+  hud.setLoading(Math.max(0.04, Math.min(1, progress)));
+  if (!done) setTimeout(pump, 0);
+  else finishLoad();
+}
+
+if (shot || testMode) setTimeout(pump, 0);
+else requestAnimationFrame(load);
