@@ -2,7 +2,7 @@
 // jumping, falls, burns in lava and hits the floor hard. Everything here works
 // on the block grid, so it needs nothing from the renderer.
 
-import { B, PLAYER, STAND_Y } from './config.js';
+import { B, HEARTS, PLAYER, STAND_Y, TORCHES } from './config.js';
 
 export function createPlayer(x = 20.5, y = STAND_Y, z = 30.6, yaw = 0) {
   return {
@@ -15,7 +15,8 @@ export function createPlayer(x = 20.5, y = STAND_Y, z = 30.6, yaw = 0) {
     yaw,
     pitch: -0.06,
     onGround: false,
-    health: PLAYER.maxHealth,
+    hearts: HEARTS,
+    torches: TORCHES,
     gems: { amber: 0, sapphire: 0, emerald: 0, opal: 0 },
     depth: 0,
     inLava: false,
@@ -129,16 +130,7 @@ export function stepPlayer(player, world, move, dt, events) {
 
   if (hitY) {
     if (player.vy < 0) {
-      if (wasAir) {
-        const drop = player.fallFrom - player.y;
-        if (drop > 4.5) {
-          const damage = Math.round((drop - 4.5) * 9);
-          player.health -= damage;
-          player.damageFlash = 1;
-          events.hurt = Math.max(events.hurt || 0, damage);
-          events.landed = drop;
-        }
-      }
+      if (wasAir) events.landed = player.fallFrom - player.y;
       player.onGround = true;
     }
     player.vy = 0;
@@ -148,19 +140,13 @@ export function stepPlayer(player, world, move, dt, events) {
   if (player.onGround) player.fallFrom = player.y;
 
   if (lava) {
-    player.health -= 26 * dt;
     player.damageFlash = 1;
-    events.burning = true;
-  }
-
-  if (player.health <= 0) {
-    player.health = 0;
-    events.died = true;
+    events.lava = true;
   }
 
   player.damageFlash = Math.max(0, player.damageFlash - dt * 1.8);
   player.depth = Math.max(0, STAND_Y - player.y);
-  if (player.onGround && !lava && player.health > 30) {
+  if (player.onGround && !lava) {
     player.checkpoint = { x: player.x, y: player.y, z: player.z, yaw: player.yaw };
   }
 
@@ -178,7 +164,6 @@ export function respawnPlayer(player) {
   player.vx = 0;
   player.vy = 0;
   player.vz = 0;
-  player.health = Math.max(35, player.health);
   player.fallFrom = player.y;
   player.inLava = false;
 }

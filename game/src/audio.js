@@ -79,6 +79,10 @@ export function createAudio() {
       noise({ dur: 0.9, gain: 0.16, cutoff: 260 });
       tone({ freq: 70, to: 40, dur: 0.8, type: 'triangle', gain: 0.09 });
     },
+    rumble() {
+      noise({ dur: 0.7, gain: 0.07, cutoff: 170 });
+      tone({ freq: 46, to: 34, dur: 0.65, type: 'sine', gain: 0.06 });
+    },
     win() {
       [392, 494, 587, 784].forEach((freq, i) => tone({ freq, dur: 0.9, type: 'sine', gain: 0.07, delay: i * 0.13 }));
     },
