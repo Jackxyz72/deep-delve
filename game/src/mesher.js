@@ -179,8 +179,8 @@ function pushCrystal(pos, col, normals, light, glow, texs, indices, face, ox, oy
   const n = face.normal;
   const u = face.u;
   const v = face.v;
-  const size = 0.16 + r1 * 0.1;
-  const length = 0.28 + r2 * 0.34;
+  const size = 0.09 + r1 * 0.07;
+  const length = 0.34 + r2 * 0.5;
   const du = (r1 - 0.5) * 0.42;
   const dv = (r2 - 0.5) * 0.42;
   const base = [
@@ -216,14 +216,17 @@ function pushCrystal(pos, col, normals, light, glow, texs, indices, face, ox, oy
     if (cx * n[0] + cy * n[1] + cz * n[2] < 0) tri = [tri[1], tri[0], tri[2]];
     const len = Math.hypot(cx, cy, cz) || 1;
     const tn = [cx / len, cy / len, cz / len];
+    // Opposing facets of the splinter catch the light differently, so it reads
+    // as a cut crystal instead of a flat blue flag.
+    const facet = 0.58 + 0.46 * Math.abs(tn[0] * -0.35 + tn[1] * 0.72 + tn[2] * 0.6);
     const start = pos.length / 3;
     for (let t = 0; t < 3; t += 1) {
       pos.push(tri[t][0], tri[t][1], tri[t][2]);
       normals.push(tn[0], tn[1], tn[2]);
-      const mul = t === 2 ? 1.2 : 0.72;
+      const mul = (t === 2 ? 1.18 : 0.62) * facet;
       col.push(color[0] * mul, color[1] * mul, color[2] * mul);
-      light.push(1);
-      glow.push(1);
+      light.push(t === 2 ? 1 : 0.62);
+      glow.push(t === 2 ? 1 : 0.35);
       texs.push(10);
     }
     indices.push(start, start + 1, start + 2);
@@ -274,7 +277,7 @@ export function buildChunkGeometry(world, cx, cy, cz) {
         const lx = x - x0;
         const ly = y - y0;
         const lz = z - z0;
-        const deepCrystal = block.crystal && depthAt(y) >= 168;
+        const deepCrystal = block.crystal && depthAt(y) >= 96;
 
         if (block.shape === 'slim') {
           pushBox(positions, colors, normals, lights, glows, texs, indices, lx, ly, lz, 0.24, 0.68, color, tex);
@@ -304,7 +307,7 @@ export function buildChunkGeometry(world, cx, cy, cz) {
 
           if (deepCrystal && world.get(nx, ny, nz) === 0) {
             const chance = roll(x, y, z, f);
-            if (chance < 0.32) {
+            if (chance < 0.5) {
               pushCrystal(
                 positions, colors, normals, lights, glows, texs, indices, face,
                 lx, ly, lz, veinColor,

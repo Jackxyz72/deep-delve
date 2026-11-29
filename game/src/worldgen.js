@@ -168,12 +168,11 @@ export function generateWorld(seed = 7) {
 
   // 3. Rooms along the way down, and the Heart's chamber at the bottom.
   const amberRoom = carveEllipsoid(place, world, 13, 250, 25, 5, 4, 5);
-  const darkVault = carveEllipsoid(place, world, 26, 172, 14, 6, 5, 6);
+  buildVault(place);
   const crystalRoom = carveEllipsoid(place, world, 20, 108, 20, 11, 6, 11);
   const heartRoom = carveHall(place, world);
 
   studWalls(world, place, amberRoom, rnd, 57, 0.16);
-  studWalls(world, place, darkVault, rnd, 135, 0.14);
   studWalls(world, place, crystalRoom, rnd, 200, 0.09);
   studWalls(world, place, heartRoom, rnd, 290, 0.05);
   studFloor(world, place, crystalRoom, rnd, 0.05);
@@ -319,6 +318,86 @@ export function generateWorld(seed = 7) {
 
   buildLight(world);
   return world;
+}
+
+/**
+ * The worked sapphire vault in the Darkdeep: a squared chamber with two steps
+ * down off the landing, a central pier, ledges cut along both walls and torch
+ * sconces, so the room reads at the edge of the torchlight. A forked sapphire
+ * seam breaks out of the pier's face and its whole south wall is untouched
+ * dark stone past the light.
+ */
+const VAULT = {
+  x0: 24,
+  x1: 35,
+  z0: 4,
+  z1: 24,
+  base: 164, // block layer under the sunken floor: its top is y = 165
+  roof: 178, // first solid block of the roof
+};
+
+function buildVault(place) {
+  const { x0, x1, z0, z1, base, roof } = VAULT;
+
+  // A solid block of dark stone first, so the chamber is sealed against whatever
+  // cave the noise cut through here; then the room itself is taken out of it.
+  for (let y = base - 2; y <= roof + 1; y += 1) {
+    for (let z = z0 - 1; z <= z1 + 1; z += 1) {
+      for (let x = x0 - 1; x <= x1 + 1; x += 1) {
+        place(x, y, z, B.DARKSTONE);
+      }
+    }
+  }
+  for (let y = base + 1; y < roof; y += 1) {
+    for (let z = z0; z <= z1; z += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        place(x, y, z, B.AIR);
+      }
+    }
+  }
+
+  // Two stone steps down off the landing, so the floor falls away from the eye.
+  for (let z = 20; z <= z1; z += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      place(x, base + 2, z, B.DARKSTONE);
+    }
+  }
+  for (let z = 18; z <= 19; z += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      place(x, base + 1, z, B.DARKSTONE);
+    }
+  }
+
+  // The central pier: five blocks wide, carrying the roof, with the vein on it.
+  for (let y = base + 1; y < roof; y += 1) {
+    for (let z = 14; z <= 15; z += 1) {
+      for (let x = 28; x <= 32; x += 1) {
+        place(x, y, z, B.DARKSTONE);
+      }
+    }
+  }
+
+  // Ledges worked along both side walls, at shoulder height off the sunken floor.
+  for (const wallX of [x0, x1]) {
+    for (let z = 6; z <= 13; z += 1) {
+      place(wallX, base + 4, z, B.DARKSTONE);
+    }
+  }
+
+  // Torch sconces on the pier's face, either side of the seam: their light pools
+  // on the seam and the step, and dies in the aisles before the back wall.
+  place(28, base + 8, 16, B.TORCH);
+  place(32, base + 8, 16, B.TORCH);
+  // Wall torches by the landing, so the entry walls and the step read too.
+  place(x0, base + 7, 20, B.TORCH);
+  place(x1, base + 7, 20, B.TORCH);
+
+  // The hero seam: a forked vein through the pier's south face.
+  const seam = [
+    [30, 8], [30, 7], [31, 7], [31, 6], [30, 6], [30, 5], [29, 5], [29, 4],
+    [28, 4], [30, 4], [31, 4], [32, 5], [32, 6], [28, 6], [28, 2], [30, 2],
+  ];
+  for (const [x, h] of seam) place(x, base + h, 15, B.SAPPHIRE);
 }
 
 function carveHall(place, world) {

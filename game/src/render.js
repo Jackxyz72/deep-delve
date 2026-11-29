@@ -217,17 +217,22 @@ export function createRenderer(canvas, THREE) {
 
         vec3 glowAdd = vec3(0.0);
 
-        // Ore is a vein through the host rock: clustered blotches of hue sunk
-        // into the stone's own grain, with bright flecks along the seam.
+        // Ore is a seam through the host rock, not paint on it: a thin, wandering
+        // contour line of a warped noise field, forking now and then into
+        // splinters, with the rest of the face left as the host's own stone.
         if (vOre > 0.5) {
-          float n1 = vnoise(uv * 2.3);
-          float n2 = vnoise(uv * 5.1 + 7.0);
-          float veins = smoothstep(0.5, 0.69, n1 * 0.78 + n2 * 0.34);
-          float flecks = smoothstep(0.88, 0.97, hash21(floor(uv * 13.0) + 3.0));
-          float mask = clamp(veins + flecks * 0.6, 0.0, 1.0);
-          vec3 ore = vOreColor * (0.62 + 0.55 * vnoise(uv * 9.0));
-          col = mix(col, ore * (0.22 + 0.78 * bright), mask * 0.95);
-          glowAdd += vOreColor * mask * 0.45;
+          float warp = vnoise(uv * 1.6 + 5.0) - 0.5;
+          vec2 p = uv + vec2(warp, -warp) * 0.8;
+          float field = vnoise(p * 2.4) * 0.7 + vnoise(p * 5.3 + 9.0) * 0.3;
+          float seam = 1.0 - smoothstep(0.006, 0.045, abs(field - 0.5));
+          float splice = 1.0 - smoothstep(0.004, 0.03, abs(vnoise(p * 4.7 + 17.0) - 0.5));
+          splice *= smoothstep(0.5, 0.78, vnoise(p * 1.2 + 2.0));
+          float mask = clamp(seam + splice * 0.65, 0.0, 1.0);
+          // A faint inner core, so the seam has depth rather than a flat stroke.
+          float core = 1.0 - smoothstep(0.0, 0.014, abs(field - 0.5));
+          vec3 ore = mix(vOreColor * 0.62, vOreColor, vnoise(uv * 12.0));
+          col = mix(col, ore * (0.25 + 0.75 * bright), mask);
+          glowAdd += vOreColor * (mask * 0.26 + core * 0.18);
         }
 
         col += glowAdd;

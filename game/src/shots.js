@@ -28,13 +28,13 @@ export function stageShot(name, game) {
   hud.hideEnd();
 
   if (name === 'darkdeep') {
-    // Inside the dark vault: the face of a sapphire vein a few metres off, the
-    // rest of the chamber black past the lamp's reach.
-    player.x = 12.4;
+    // On the landing of the worked vault, above its two steps: the pier's
+    // sapphire seam stands lit at mid-frame, the hall behind it black.
+    player.x = 30.5;
     player.y = 167;
-    player.z = 30.4;
-    player.yaw = -1.39;
-    player.pitch = -0.11;
+    player.z = 23.2;
+    player.yaw = 0;
+    player.pitch = -0.06;
     player.gems = { amber: 2, sapphire: 6, emerald: 0, opal: 0 };
   } else if (name === 'hollows') {
     player.x = 23.5;
