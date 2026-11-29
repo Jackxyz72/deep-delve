@@ -3,14 +3,166 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Quarry</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<title>Deep Delve</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  :root {
+    --ink: #0b0d13;
+    --paper: #efe6d5;
+    --gold: #f3c969;
+    --mint: #6ff0c8;
+    --blood: #e2564f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); }
+  body {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    color: var(--paper);
+    user-select: none;
+    cursor: default;
+  }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+  /* Loading */
+  #loading { background: #10131b; z-index: 40; gap: 18px; }
+  #loading .bar { width: 240px; height: 3px; background: #262c3a; overflow: hidden; border-radius: 2px; }
+  #loading .bar i { display: block; height: 100%; width: 20%; background: var(--gold); transition: width 0.2s; }
+  #loading p { margin: 0; letter-spacing: 0.32em; text-transform: uppercase; font-size: 12px; color: #9aa3b8; }
+
+  /* Title */
+  #title {
+    z-index: 30;
+    background: linear-gradient(180deg, rgba(4, 7, 14, 0.72) 0%, rgba(4, 7, 14, 0.12) 45%, rgba(4, 7, 14, 0.85) 100%);
+    cursor: pointer;
+  }
+  #title h1 {
+    margin: 0;
+    font-size: clamp(54px, 11vw, 148px);
+    letter-spacing: 0.22em;
+    font-weight: 400;
+    text-indent: 0.22em;
+    color: #fdf4e0;
+    text-shadow: 0 0 26px rgba(255, 186, 92, 0.55), 0 6px 0 rgba(0, 0, 0, 0.35);
+  }
+  #title .rule { width: min(620px, 70vw); height: 1px; background: linear-gradient(90deg, transparent, var(--gold), transparent); margin: 18px 0; }
+  #title .tag { margin: 0; font-size: clamp(13px, 1.6vw, 18px); letter-spacing: 0.28em; text-transform: uppercase; color: #e8d9bd; text-align: center; padding: 0 24px; }
+  #title .keys { margin-top: 30px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; letter-spacing: 0.08em; color: #b9c2d4; text-align: center; line-height: 1.9; }
+  #title .keys b { color: var(--gold); font-weight: 600; }
+  #title .go {
+    margin-top: 26px; padding: 13px 30px; border: 1px solid rgba(243, 201, 105, 0.7);
+    letter-spacing: 0.3em; text-transform: uppercase; font-size: 12px; color: #fff3d6;
+    background: rgba(243, 201, 105, 0.08);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  #title .foot { position: absolute; bottom: 18px; font-size: 11px; letter-spacing: 0.18em; color: #8d96a9; text-transform: uppercase; text-align: center; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(243, 201, 105, 0.25); } 50% { box-shadow: 0 0 26px 4px rgba(243, 201, 105, 0.22); } }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; opacity: 0; transition: opacity 0.4s; }
+  #hud.on { opacity: 1; }
+
+  #depth { position: absolute; top: 18px; left: 20px; }
+  #depth .label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; letter-spacing: 0.3em; color: #9fb0c9; text-transform: uppercase; }
+  #depth .value { font-size: 38px; line-height: 1; letter-spacing: 0.02em; color: #fff6e2; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7); }
+  #depth .value small { font-size: 15px; letter-spacing: 0.18em; color: var(--gold); margin-left: 6px; }
+  #depth .band { margin-top: 4px; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mint); }
+
+  #health { position: absolute; top: 22px; right: 22px; width: 190px; }
+  #health .label { display: flex; justify-content: space-between; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; letter-spacing: 0.18em; color: #9fb0c9; text-transform: uppercase; margin-bottom: 5px; }
+  #health .bar { height: 7px; background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(255, 255, 255, 0.14); }
+  #health .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #e2564f, #f2a05c); transition: width 0.18s; }
+
+  #gems { position: absolute; top: 82px; right: 22px; display: grid; grid-template-columns: auto auto; gap: 4px 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; color: #d8dfec; text-align: right; }
+  #gems .chip { display: contents; }
+  #gems .dot { width: 8px; height: 8px; display: inline-block; margin-right: 6px; transform: rotate(45deg); }
+  #gems .n { color: var(--gold); }
+
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.75; }
+  #crosshair:before, #crosshair:after { content: ""; position: absolute; background: #fff5db; }
+  #crosshair:before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair:after { top: 8px; left: 0; height: 2px; width: 18px; }
+
+  #hotbar { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 8px; }
+  #hotbar .slot {
+    width: 72px; height: 62px; border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(8, 11, 18, 0.62); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 5px;
+  }
+  #hotbar .slot.on { border-color: var(--gold); background: rgba(243, 201, 105, 0.14); }
+  #hotbar .swatch { width: 18px; height: 18px; border: 1px solid rgba(0, 0, 0, 0.4); }
+  #hotbar .name { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 9px; letter-spacing: 0.06em; color: #cfd7e6; text-transform: uppercase; }
+  #hotbar .key { position: absolute; }
+
+  #message { position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); font-size: 15px; letter-spacing: 0.12em; color: #fff3d6; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+  #message.on { opacity: 1; }
+
+  #tint { position: fixed; inset: 0; pointer-events: none; z-index: 15; opacity: 0; transition: opacity 0.25s; background: radial-gradient(circle at 50% 50%, transparent 25%, rgba(210, 40, 20, 0.55) 100%); }
+
+  #pause { position: fixed; inset: 0; z-index: 25; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; background: rgba(5, 8, 14, 0.68); }
+  #pause.on { display: flex; }
+  #pause h2 { margin: 0; font-weight: 400; letter-spacing: 0.3em; text-transform: uppercase; font-size: 22px; color: #f6ecd8; }
+  #pause p { margin: 0; letter-spacing: 0.18em; font-size: 12px; color: #9fb0c9; text-transform: uppercase; }
+
+  #end { z-index: 35; display: none; background: radial-gradient(circle at 50% 55%, rgba(255, 90, 190, 0.22), rgba(4, 6, 12, 0.92) 65%); }
+  #end.on { display: flex; }
+  #end h2 { margin: 0; font-size: clamp(34px, 6vw, 64px); letter-spacing: 0.16em; font-weight: 400; color: #ffe6f5; text-shadow: 0 0 30px rgba(255, 79, 178, 0.65); }
+  #end p { margin: 14px 0 0; letter-spacing: 0.14em; color: #e7d9c8; font-size: 15px; text-align: center; line-height: 1.9; }
+  #end .again { margin-top: 26px; padding: 12px 26px; border: 1px solid rgba(255, 150, 220, 0.6); letter-spacing: 0.26em; text-transform: uppercase; font-size: 11px; color: #ffe6f5; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Pocket Quarry: dig through the block ground, place blocks and bring up six gems"></canvas>
+<canvas id="game" aria-label="Deep Delve: a first-person voxel descent through five strata to the Heart of the Mountain"></canvas>
+
+<div id="hud">
+  <div id="depth">
+    <div class="label">Depth</div>
+    <div class="value"><span id="depth-value">0</span><small>m</small></div>
+    <div class="band" id="band-name">Topsoil Meadows</div>
+  </div>
+  <div id="health">
+    <div class="label"><span>Vigour</span><span id="health-value">100</span></div>
+    <div class="bar"><i id="health-fill"></i></div>
+  </div>
+  <div id="gems"></div>
+  <div id="crosshair"></div>
+  <div id="hotbar"></div>
+  <div id="message"></div>
+</div>
+
+<div id="tint"></div>
+
+<div id="pause">
+  <h2>Held up</h2>
+  <p>Click to go back down</p>
+</div>
+
+<div id="title" class="overlay">
+  <h1>DEEP DELVE</h1>
+  <div class="rule"></div>
+  <p class="tag">Three hundred metres down, something is still burning</p>
+  <div class="keys">
+    <b>WASD</b> walk &nbsp;·&nbsp; <b>Mouse</b> look &nbsp;·&nbsp; <b>Space</b> jump<br>
+    <b>Left click</b> break &nbsp;·&nbsp; <b>Right click</b> build &nbsp;·&nbsp; <b>1–6</b> pick block<br>
+    <b>E</b> claim what you find at the bottom
+  </div>
+  <div class="go" id="start">Click to descend</div>
+  <div class="foot">Five strata · cave-ins · lava · the Heart of the Mountain</div>
+</div>
+
+<div id="loading" class="overlay">
+  <p>Sinking the shaft</p>
+  <div class="bar"><i id="loading-fill"></i></div>
+</div>
+
+<div id="end" class="overlay">
+  <h2 id="end-title">THE HEART IS YOURS</h2>
+  <p id="end-body"></p>
+  <div class="again" id="again">Delve again</div>
+</div>
+
+<script src="./vendor/three.min.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

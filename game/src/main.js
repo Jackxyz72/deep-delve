@@ -1,39 +1,32 @@
-// Boot and the one loop: input is read every frame, the game advances in fixed 1/60 s steps and the
-// renderer paints what is there. Title, play, paused, won and lost screens.
-//
-// ?seed=N fixes the world. ?shot=start|play|end (with &seed=N) stages that scene instead of running
-// the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, STEP, VIEW } from './config.js';
-import { createRandom } from './random.js';
-import { createGame, MODE_LOST, MODE_PAUSED, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
+// Boot: build the world, mesh it while the loading bar fills, then either play
+// or stage a screenshot scene.
+
 import { createRenderer } from './render.js';
+import { createHud } from './hud.js';
+import { createAudio } from './audio.js';
+import { createInput } from './input.js';
+import { MODE, createGame } from './game.js';
 import { stageShot } from './shots.js';
 
-const MAX_FRAME = 0.25;
+const THREE = window.THREE;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const seed = Number.isInteger(seedParam) ? seedParam : 7;
 
 const canvas = document.getElementById('game');
-const game = createGame(createRandom(seed));
-const renderer = createRenderer(canvas);
-
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
-}
+const hud = createHud();
+const audio = createAudio();
+const renderer = createRenderer(canvas, THREE);
+const game = createGame({ seed, THREE, renderer, hud, audio });
 
 function runShot(name) {
-  const best = stageShot(name, game);
-  const mouse = { x: VIEW.width / 2 + 40, y: VIEW.height / 2 + 30 };
+  stageShot(name, game);
+  const input = createInput(canvas);
   let painted = 0;
   function paint() {
-    renderer.draw(game, mouse, best);
+    game.update(0, input);
+    renderer.draw();
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -42,49 +35,74 @@ function runShot(name) {
 }
 
 function runGame() {
-  const input = createInput(canvas, VIEW);
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-
-  function finish() {
-    if (game.run.mode === MODE_WON && (best === 0 || game.run.time < best)) {
-      best = Math.floor(game.run.time);
-      try {
-        window.localStorage.setItem(BEST_KEY, String(best));
-      } catch {
-        // Storage can be off: the best time then lasts this visit only.
+  const input = createInput(canvas, {
+    onPauseRequest: () => {
+      if (game.mode === MODE.PLAY) {
+        game.pause();
+        input.releaseLock();
       }
-    }
+    },
+  });
+  hud.showTitle(true);
+  hud.showHud(false);
+
+  function begin() {
+    audio.unlock();
+    if (game.mode === MODE.PAUSED) game.resume();
+    else game.start();
+    input.requestLock();
   }
 
+  document.getElementById('title').addEventListener('click', begin);
+  canvas.addEventListener('click', () => {
+    if (game.mode === MODE.PAUSED) begin();
+  });
+  hud.again.addEventListener('click', (event) => {
+    event.stopPropagation();
+    audio.unlock();
+    game.reset();
+    input.requestLock();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!input.isLocked() && game.mode === MODE.PLAY) {
+      game.pause();
+      hud.showPause(true);
+    }
+  });
+  document.getElementById('pause').addEventListener('click', () => {
+    if (game.mode === MODE.PAUSED) begin();
+  });
+
+  let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
-    const actions = input.takeActions();
-    const { run } = game;
-    if (actions & ACTION_CONFIRM && (run.mode === MODE_TITLE || run.mode === MODE_WON || run.mode === MODE_LOST)) {
-      game.reset();
-      run.mode = MODE_PLAY;
-      input.takeClicks();
-    } else if (actions & ACTION_PAUSE && run.mode === MODE_PLAY) run.mode = MODE_PAUSED;
-    else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && run.mode === MODE_PAUSED) run.mode = MODE_PLAY;
-    while (accumulator >= STEP) {
-      const clicks = input.takeClicks();
-      const before = run.mode;
-      game.step(STEP, { move: input.move(), jump: input.jump(), slot: input.takeSlot(), dig: clicks.dig, place: clicks.place, mouse: input.mouse });
-      if (before === MODE_PLAY && run.mode !== MODE_PLAY && run.mode !== MODE_PAUSED) finish();
-      accumulator -= STEP;
+    if (game.mode === MODE.PLAY && !input.isLocked()) {
+      // the pointer escaped: hold still until the player clicks back in
+      game.pause();
+      hud.showPause(true);
     }
-    renderer.draw(game, input.mouse, best);
+    game.update(dt, input);
+    renderer.draw();
   }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.run.mode === MODE_PLAY) game.run.mode = MODE_PAUSED;
-  });
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot);
-else runGame();
+function load() {
+  const done = game.loadStep(12);
+  const progress = game.chunks.total === 0 ? 1 : 1 - game.chunks.pending / game.chunks.total;
+  hud.setLoading(Math.max(0.04, Math.min(1, progress)));
+  if (!done) {
+    requestAnimationFrame(load);
+  } else {
+    hud.setLoading(1);
+    hud.hideLoading();
+    if (shot) runShot(shot);
+    else runGame();
+  }
+}
+
+window.__game = game;
+window.__renderer = renderer;
+requestAnimationFrame(load);
