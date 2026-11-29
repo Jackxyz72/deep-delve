@@ -1,0 +1,361 @@
+// World generation: the meadow and its camp, the five strata, the open shaft,
+// the spiral stair that winds around it, natural caves and chambers, the lava
+// lakes, and the Heart's chamber at the bottom. The column is built from the
+// seed alone, so every seed is a whole new descent.
+
+import {
+  B,
+  SIZE_X,
+  SIZE_Y,
+  SIZE_Z,
+  STAND_Y,
+  SURFACE_Y,
+  depthAt,
+} from './config.js';
+import { createNoise, mulberry32 } from './noise.js';
+import { createWorld } from './voxel.js';
+import { buildLight } from './light.js';
+
+/** Middle of the column, where the camp and the shaft sit. */
+export const CAMP_X = 20;
+export const CAMP_Z = 20;
+/** Feet start here, just south of the headframe, looking north at it. */
+export const SPAWN = { x: 20.5, y: STAND_Y, z: 30.6 };
+/** The open shaft through the middle of the camp, 3 x 3. */
+export const SHAFT = { x0: 19, x1: 21, z0: 19, z1: 21 };
+/** Where the Heart waits: the block cell, and the hall around it. */
+export const HEART = { x: 20, y: 11, z: 30 };
+export const HEART_ROOM = { x0: 6, x1: 33, y0: 8, y1: 24, z0: 6, z1: 35 };
+
+const BAND = {
+  topsoil: [268, 307],
+  sunstone: [208, 267],
+  darkdeep: [128, 207],
+  crystal: [58, 127],
+  magma: [0, 57],
+};
+
+function makeSetter(world) {
+  const place = (x, y, z, id) => {
+    if (x < 0 || x >= SIZE_X || z < 0 || z >= SIZE_Z || y < 0 || y >= SIZE_Y) return;
+    world.set(x, y, z, id);
+  };
+  return place;
+}
+
+/** Blow an ellipsoid of air out of the rock and return the cells it cleared. */
+function carveEllipsoid(place, world, cx, cy, cz, rx, ry, rz) {
+  const cleared = [];
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y += 1) {
+    for (let z = Math.floor(cz - rz); z <= Math.ceil(cz + rz); z += 1) {
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x += 1) {
+        if (x < 0 || x >= SIZE_X || z < 0 || z >= SIZE_Z || y < 3 || y >= SIZE_Y) continue;
+        const dx = (x - cx) / rx;
+        const dy = (y - cy) / ry;
+        const dz = (z - cz) / rz;
+        if (dx * dx + dy * dy + dz * dz > 1) continue;
+        place(x, y, z, B.AIR);
+        cleared.push(world.index(x, y, z));
+      }
+    }
+  }
+  return cleared;
+}
+
+/** Stud a carved room's walls with the gems of its depth. */
+function studWalls(world, place, cells, rnd, depth, chance) {
+  for (const i of cells) {
+    if (rnd() > chance) continue;
+    const x = i % SIZE_X;
+    const y = Math.floor(i / (SIZE_X * SIZE_Z));
+    const z = Math.floor(i / SIZE_X) % SIZE_Z;
+    if (world.get(x, y, z) !== B.AIR) continue;
+    const sides = [
+      [x + 1, y, z],
+      [x - 1, y, z],
+      [x, y + 1, z],
+      [x, y - 1, z],
+      [x, y, z + 1],
+      [x, y, z - 1],
+    ];
+    const [nx, ny, nz] = sides[Math.floor(rnd() * sides.length)];
+    const wall = world.get(nx, ny, nz);
+    if (wall === B.AIR || wall === B.BEDROCK || wall === B.LAVA) continue;
+    let ore = B.AIR;
+    if (depth >= 250) ore = rnd() < 0.5 ? B.OBSIDIAN : B.AMBER;
+    else if (depth >= 180) ore = rnd() < 0.6 ? B.EMERALD : B.OPAL;
+    else if (depth >= 100) ore = B.SAPPHIRE;
+    else if (depth >= 40) ore = B.AMBER;
+    if (ore !== B.AIR) place(nx, ny, nz, ore);
+  }
+}
+
+export function generateWorld(seed = 7) {
+  const world = createWorld();
+  const noise = createNoise(seed);
+  const rnd = mulberry32(seed ^ 0x9e3779b9);
+  const place = makeSetter(world);
+
+  // 1. The rock column, band by band.
+  for (let z = 0; z < SIZE_Z; z += 1) {
+    for (let x = 0; x < SIZE_X; x += 1) {
+      const camp = Math.hypot(x + 0.5 - CAMP_X - 0.5, z + 0.5 - CAMP_Z - 0.5) < 14.5;
+      const hill = camp ? 0 : Math.floor(noise.fbm2(x * 0.11, z * 0.11) * 3);
+      const top = SURFACE_Y - hill;
+      for (let y = 0; y <= top; y += 1) {
+        const depth = depthAt(y);
+        let id;
+        if (y <= 2) {
+          id = B.BEDROCK;
+        } else if (y > top - 4) {
+          id = y === top ? B.GRASS : B.DIRT;
+        } else if (depth < 40) {
+          id = noise.fbm3(x * 0.13, y * 0.13, z * 0.13) > 0.74 ? B.WOOD : B.DIRT;
+        } else if (depth < 100) {
+          const band = noise.fbm2(x * 0.09 + 40, z * 0.09);
+          id = band > 0.52 ? B.SANDSTONE : B.CLAY;
+          if (noise.fbm3(x * 0.17, y * 0.2, z * 0.17) > 0.71) id = B.AMBER;
+        } else if (depth < 180) {
+          id = B.DARKSTONE;
+          const ore = noise.fbm3(x * 0.17 + 7, y * 0.18, z * 0.17);
+          if (ore > 0.735) id = B.SAPPHIRE;
+          else if (ore < 0.285) id = B.GRAVEL;
+        } else if (depth < 250) {
+          id = B.STONE;
+          const ore = noise.fbm3(x * 0.16, y * 0.17 + 31, z * 0.16);
+          if (ore > 0.74) id = B.EMERALD;
+          else if (ore < 0.255) id = B.OPAL;
+          else if (noise.noise3(x * 0.2, y * 0.2, z * 0.2) > 0.86) id = B.CRAG;
+        } else {
+          id = noise.fbm3(x * 0.2, y * 0.2, z * 0.2) > 0.55 ? B.STONE : B.OBSIDIAN;
+        }
+        place(x, y, z, id);
+      }
+      // air above the terrain
+      for (let y = top + 1; y < SURFACE_Y + 8; y += 1) place(x, y, z, B.AIR);
+    }
+  }
+
+  // 2. Natural caves: winding 3D tunnels, mostly in the crystal and dark bands.
+  for (let y = 6; y < 300; y += 1) {
+    const depth = depthAt(y);
+    if (depth < 70) continue;
+    const width = depth >= 180 ? 0.045 : 0.028;
+    for (let z = 0; z < SIZE_Z; z += 1) {
+      for (let x = 0; x < SIZE_X; x += 1) {
+        if (world.get(x, y, z) === B.AIR) continue;
+        const n = noise.noise3(x * 0.095, y * 0.15, z * 0.095);
+        const n2 = noise.noise3(x * 0.05 + 9, y * 0.07, z * 0.05 + 9);
+        if (Math.abs(n - 0.5) < width && Math.abs(n2 - 0.5) < 0.16) place(x, y, z, B.AIR);
+      }
+    }
+  }
+
+  // 3. Rooms along the way down, and the Heart's chamber at the bottom.
+  const amberRoom = carveEllipsoid(place, world, 13, 250, 25, 5, 4, 5);
+  const darkVault = carveEllipsoid(place, world, 26, 172, 14, 6, 5, 6);
+  const crystalRoom = carveEllipsoid(place, world, 20, 108, 20, 11, 6, 11);
+  const heartRoom = carveHall(place, world);
+
+  studWalls(world, place, amberRoom, rnd, 57, 0.16);
+  studWalls(world, place, darkVault, rnd, 135, 0.14);
+  studWalls(world, place, crystalRoom, rnd, 200, 0.09);
+  studWalls(world, place, heartRoom, rnd, 290, 0.05);
+
+  // 4. The open shaft, straight down from the camp into the Heart's hall.
+  for (let y = HEART_ROOM.y1 + 1; y <= STAND_Y; y += 1) {
+    for (let z = SHAFT.z0; z <= SHAFT.z1; z += 1) {
+      for (let x = SHAFT.x0; x <= SHAFT.x1; x += 1) place(x, y, z, B.AIR);
+    }
+  }
+
+  // 5. The spiral stair around the shaft: one step down per step along, so the
+  //    whole 300 m can be walked without a rope.
+  const turns = 68;
+  const radius = 11.4;
+  for (let t = 0; t <= 300; t += 1) {
+    const angle = Math.PI / 2 + (t / turns) * Math.PI * 2;
+    const y = SURFACE_Y - t;
+    if (y <= HEART_ROOM.y0) break;
+    const cx = CAMP_X + Math.cos(angle) * radius;
+    const cz = CAMP_Z + Math.sin(angle) * radius;
+    const px = Math.floor(cx);
+    const pz = Math.floor(cz);
+    for (let dz = -1; dz <= 1; dz += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let h = 0; h < 4; h += 1) place(px + dx, y + h, pz + dz, B.AIR);
+      }
+    }
+    // torch every so often, tucked against the outer wall
+    if (t % 15 === 0) {
+      const tx = Math.floor(CAMP_X + Math.cos(angle) * (radius + 0.8));
+      const tz = Math.floor(CAMP_Z + Math.sin(angle) * (radius + 0.8));
+      if (world.get(tx, y + 1, tz) === B.AIR) place(tx, y + 1, tz, B.TORCH);
+    }
+  }
+
+  // 6. Lava: pools on the walk down through the Magma Heart, and a lake in the
+  //    north half of the Heart's chamber.
+  for (let y = 4; y < 56; y += 1) {
+    for (let z = 0; z < SIZE_Z; z += 1) {
+      for (let x = 0; x < SIZE_X; x += 1) {
+        if (world.get(x, y, z) !== B.AIR) continue;
+        if (world.get(x, y - 1, z) === B.AIR || world.get(x, y - 1, z) === B.LAVA) continue;
+        if (noise.fbm2(x * 0.14 + 12, z * 0.14) > 0.56) place(x, y, z, B.LAVA);
+      }
+    }
+  }
+  //    Lava pools across the hall floor, in a moat round the Heart's plinth,
+  //    but a dry corridor links the shaft's landing to the plinth.
+  for (let z = HEART_ROOM.z0; z <= HEART_ROOM.z1; z += 1) {
+    for (let x = HEART_ROOM.x0; x <= HEART_ROOM.x1; x += 1) {
+      if (world.get(x, HEART_ROOM.y0, z) !== B.AIR) continue;
+      if (world.get(x, HEART_ROOM.y0 - 1, z) === B.AIR) continue;
+      const dry = Math.abs(x - CAMP_X) <= 1 && z >= CAMP_Z - 2 && z <= HEART.z - 1;
+      if (dry) continue;
+      const fromHeart = Math.hypot(x - HEART.x, z - HEART.z);
+      const moat = fromHeart > 3.2 && fromHeart < 7.5;
+      const pool = noise.fbm2(x * 0.16 + 30, z * 0.16) > 0.58;
+      if (moat || pool) place(x, HEART_ROOM.y0, z, B.LAVA);
+    }
+  }
+
+  // 7. The Heart itself, on a stepped obsidian plinth.
+  for (let dz = -2; dz <= 2; dz += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      place(HEART.x + dx, HEART_ROOM.y0, HEART.z + dz, B.OBSIDIAN);
+      if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+        place(HEART.x + dx, HEART_ROOM.y0 + 1, HEART.z + dz, B.OBSIDIAN);
+        place(HEART.x + dx, HEART_ROOM.y0 + 2, HEART.z + dz, B.OBSIDIAN);
+      }
+    }
+  }
+  place(HEART.x, HEART.y, HEART.z, B.HEART);
+
+  // Obsidian pillars and sconces around the hall.
+  for (const [px, pz] of [
+    [HEART_ROOM.x0 + 2, HEART_ROOM.z0 + 2],
+    [HEART_ROOM.x1 - 2, HEART_ROOM.z0 + 2],
+    [HEART_ROOM.x0 + 2, HEART_ROOM.z1 - 2],
+    [HEART_ROOM.x1 - 2, HEART_ROOM.z1 - 2],
+  ]) {
+    for (let y = HEART_ROOM.y0; y < HEART_ROOM.y1 - 1; y += 1) place(px, y, pz, B.OBSIDIAN);
+    place(px, HEART_ROOM.y1 - 1, pz, B.LANTERN);
+  }
+  for (let x = HEART_ROOM.x0 + 2; x < HEART_ROOM.x1 - 1; x += 5) {
+    place(x, HEART_ROOM.y0 + 4, HEART_ROOM.z0, B.TORCH);
+    place(x, HEART_ROOM.y0 + 4, HEART_ROOM.z1, B.TORCH);
+  }
+  for (let z = HEART_ROOM.z0 + 2; z < HEART_ROOM.z1 - 1; z += 5) {
+    place(HEART_ROOM.x0, HEART_ROOM.y0 + 4, z, B.TORCH);
+    place(HEART_ROOM.x1, HEART_ROOM.y0 + 4, z, B.TORCH);
+  }
+
+  // 8. The camp: a wooden headframe over the shaft, lantern posts, crates, a tent.
+  buildCamp(place, world);
+
+  // 9. Torches down the shaft, so the drop glows from below at the title screen.
+  for (let y = 296; y > HEART_ROOM.y1 + 6; y -= 11) {
+    const side = (y / 11) % 2 < 1 ? SHAFT.x0 : SHAFT.x1;
+    const other = side === SHAFT.x0 ? SHAFT.x1 : SHAFT.x0;
+    place(side, y, CAMP_Z, B.TORCH);
+    if (y % 22 === 0) place(other, y + 3, CAMP_Z, B.TORCH);
+  }
+
+  buildLight(world);
+  return world;
+}
+
+function carveHall(place, world) {
+  const cleared = [];
+  const { x0, x1, y0, y1, z0, z1 } = HEART_ROOM;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let z = z0; z <= z1; z += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const corner =
+          Math.min(x - x0, x1 - x) < 2 && Math.min(z - z0, z1 - z) < 2;
+        if (corner && (y === y0 || y === y1)) continue;
+        place(x, y, z, B.AIR);
+        cleared.push(world.index(x, y, z));
+      }
+    }
+  }
+  return cleared;
+}
+
+function buildCamp(place, world) {
+  // A flat, grassy meadow already exists; clear the sky above it.
+  for (let z = 4; z < 36; z += 1) {
+    for (let x = 4; x < 36; x += 1) {
+      for (let y = STAND_Y; y < SURFACE_Y + 12; y += 1) place(x, y, z, B.AIR);
+      place(x, SURFACE_Y, z, B.GRASS);
+    }
+  }
+
+  // The wooden collar around the open shaft.
+  for (let z = SHAFT.z0 - 1; z <= SHAFT.z1 + 1; z += 1) {
+    for (let x = SHAFT.x0 - 1; x <= SHAFT.x1 + 1; x += 1) {
+      const inShaft = x >= SHAFT.x0 && x <= SHAFT.x1 && z >= SHAFT.z0 && z <= SHAFT.z1;
+      if (!inShaft) place(x, STAND_Y, z, B.PLANK);
+    }
+  }
+
+  // Headframe: four timber legs, a beam crown, and a lantern hanging over the shaft.
+  const legs = [
+    [SHAFT.x0 - 1, SHAFT.z0 - 1],
+    [SHAFT.x1 + 1, SHAFT.z0 - 1],
+    [SHAFT.x0 - 1, SHAFT.z1 + 1],
+    [SHAFT.x1 + 1, SHAFT.z1 + 1],
+  ];
+  for (const [x, z] of legs) {
+    for (let y = STAND_Y + 1; y <= STAND_Y + 6; y += 1) place(x, y, z, B.WOOD);
+  }
+  for (let x = SHAFT.x0 - 1; x <= SHAFT.x1 + 1; x += 1) {
+    place(x, STAND_Y + 7, SHAFT.z0 - 1, B.PLANK);
+    place(x, STAND_Y + 7, SHAFT.z1 + 1, B.PLANK);
+  }
+  for (let z = SHAFT.z0 - 1; z <= SHAFT.z1 + 1; z += 1) {
+    place(CAMP_X, STAND_Y + 7, z, B.PLANK);
+  }
+  place(CAMP_X, STAND_Y + 6, CAMP_Z, B.LANTERN);
+  place(CAMP_X, STAND_Y + 7, CAMP_Z, B.PLANK);
+
+  // A winch drum slung under the crown, with its rope running down the shaft.
+  for (let x = SHAFT.x0 - 1; x <= SHAFT.x1 + 1; x += 1) place(x, STAND_Y + 5, CAMP_Z, B.PLANK);
+  for (let y = STAND_Y + 2; y <= STAND_Y + 4; y += 1) place(SHAFT.x0 - 1, y, CAMP_Z, B.PLANK);
+  for (let y = STAND_Y + 2; y <= STAND_Y + 4; y += 1) place(SHAFT.x1 + 1, y, CAMP_Z, B.PLANK);
+  place(CAMP_X, STAND_Y + 4, CAMP_Z, B.WOOD);
+
+  // Lantern posts marking the four corners of the camp.
+  const posts = [
+    [12, 12],
+    [28, 12],
+    [12, 28],
+    [28, 28],
+  ];
+  for (const [x, z] of posts) {
+    for (let y = STAND_Y; y <= STAND_Y + 2; y += 1) place(x, y, z, B.WOOD);
+    place(x, STAND_Y + 3, z, B.LANTERN);
+  }
+
+  // Crates by the shaft.
+  for (let dz = 0; dz < 2; dz += 1) {
+    for (let dx = 0; dx < 3; dx += 1) {
+      place(13 + dx, STAND_Y, 22 + dz, B.CRATE);
+    }
+  }
+  place(13, STAND_Y + 1, 22, B.CRATE);
+
+  // A ridge tent to the east.
+  for (let dx = -3; dx <= 3; dx += 1) {
+    for (let dz = -2; dz <= 2; dz += 1) {
+      const height = 3 - Math.abs(dz);
+      for (let h = 0; h < height; h += 1) place(26 + dx, STAND_Y + h, 14 + dz, B.TENT);
+    }
+  }
+
+  // A few timber props left on the grass.
+  place(24, STAND_Y, 27, B.WOOD);
+  place(25, STAND_Y, 27, B.WOOD);
+  place(24, STAND_Y + 1, 27, B.WOOD);
+}
