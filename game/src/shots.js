@@ -54,7 +54,8 @@ export function stageShot(name, game) {
   player.depth = Math.max(0, STAND_Y - player.y);
   hud.setDepth(player.depth);
   hud.setGems(player.gems);
-  hud.setHealth(player.health);
+  hud.setHearts(player.hearts);
+  hud.setTorches(player.torches);
   hud.setSlot(0);
   game.stageStill();
 }

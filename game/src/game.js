@@ -1,19 +1,56 @@
-// The game itself: modes, the simulation step, digging and building, the
-// falling blocks that make a cave-in, the danger at the bottom, and the claim.
+// The game itself: modes, the simulation step, digging and building, the gems
+// banked, the hearts spent, the tremor clock and the cave-ins it drops, and the
+// two ways a run can end.
 
-import { B, BLOCKS, HOTBAR, PLAYER, REACH, STAND_Y, stratumAt } from './config.js';
+import {
+  B,
+  BLOCKS,
+  GEMS,
+  HAZARD,
+  HEARTS,
+  HOTBAR,
+  HURT_COOLDOWN,
+  PLAYER,
+  REACH,
+  STAND_Y,
+  TORCHES,
+  stratumAt,
+} from './config.js';
 import { CAMP_X, CAMP_Z, HEART, SPAWN, generateWorld } from './worldgen.js';
-import { createPlayer, eyeHeight, respawnPlayer, stepPlayer } from './player.js';
-import { applyEdit } from './light.js';
+import { createPlayer, eyeHeight, stepPlayer } from './player.js';
+import { applyEdit, buildLight } from './light.js';
 import { lookVector, placeCell, raycast, unbreakable } from './editing.js';
 import { createChunks } from './chunks.js';
+import { createHazard } from './hazard.js';
+import { MIRA_INTRO, miraAmbient, miraEvent, resetComms } from './comms.js';
+import { tallyRun } from './score.js';
 
-export const MODE = { TITLE: 'title', PLAY: 'play', PAUSED: 'paused', STILL: 'still', WON: 'won', LOST: 'lost' };
+export const MODE = {
+  TITLE: 'title',
+  LOADING: 'loading',
+  PLAY: 'play',
+  PAUSED: 'paused',
+  STILL: 'still',
+  WON: 'won',
+  LOST: 'lost',
+};
 
 const GRAVITY = 24;
+const BEST_KEY = 'deepdelve.best';
+
+function readBest() {
+  try {
+    const value = Number(window.localStorage.getItem(BEST_KEY));
+    return Number.isFinite(value) && value > 0 ? Math.min(300, value) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
   const world = generateWorld(seed);
+  // A pristine copy, so "delve again" restores the whole mountain.
+  const baseline = world.blocks.slice();
   const chunks = createChunks(world, renderer.material, THREE);
   renderer.scene.add(chunks.group);
   chunks.queueAll({ x: SPAWN.x, y: SPAWN.y, z: SPAWN.z });
@@ -24,10 +61,33 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
   const boxMaterials = new Map();
   const events = {};
 
+  const hazard = createHazard({
+    world,
+    applyEdit,
+    markCells: (cells) => chunks.markCells(cells),
+  });
+
   let mode = MODE.TITLE;
   let elapsed = 0;
+  let maxDepth = 0;
+  let bestDepth = readBest();
   let lastBand = stratumAt(0).name;
   let heartDistance = Infinity;
+  let hurtTimer = 0;
+  let hitShake = 0;
+  let commsClock = 0;
+  let inputSlot = 0;
+  let lastResult = null;
+  let caveIns = 0;
+
+  hud.setBest(bestDepth);
+  hud.setDepth(0);
+  hud.setHearts(player.hearts);
+  hud.setGems(player.gems);
+  hud.setTorches(player.torches);
+  hud.setSlot(0);
+  hud.setHazard(hazard.state());
+  hud.setComms(MIRA_INTRO);
 
   function materialFor(id) {
     if (!boxMaterials.has(id)) {
@@ -36,35 +96,121 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     return boxMaterials.get(id);
   }
 
+  function saveBest() {
+    try {
+      window.localStorage.setItem(BEST_KEY, String(Math.round(bestDepth)));
+    } catch {
+      /* private mode: the best depth just will not survive the tab */
+    }
+  }
+
   function reset() {
     for (const fall of falling) renderer.effects.remove(fall.mesh);
     falling.length = 0;
+
+    world.blocks.set(baseline);
+    world.sky.fill(0);
+    world.light.fill(0);
+    buildLight(world);
+
     Object.assign(player, createPlayer(SPAWN.x, SPAWN.y, SPAWN.z, 0));
-    player.depth = 0;
+    hazard.reset();
+    chunks.queueAll({ x: SPAWN.x, y: SPAWN.y, z: SPAWN.z });
+
     elapsed = 0;
+    maxDepth = 0;
     lastBand = stratumAt(0).name;
-    mode = MODE.PLAY;
-    hud.setGems(player.gems);
-    hud.setHealth(player.health);
-    hud.setSlot(0);
-    hud.setDepth(0);
-    hud.showHud(true);
+    hurtTimer = 0;
+    hitShake = 0;
+    commsClock = 0;
+    caveIns = 0;
+    inputSlot = 0;
+    lastResult = null;
+    resetComms();
+
+    mode = MODE.LOADING;
+    renderer.setTarget(null);
     hud.showTitle(false);
+    hud.showHud(false);
+    hud.showPause(false);
     hud.hideEnd();
-    hud.message('The shaft breathes warm air. Down you go.', 3200);
+    hud.showLoading();
+    hud.setLoading(0.02);
+    hud.setDepth(0);
+    hud.setHearts(player.hearts);
+    hud.setGems(player.gems);
+    hud.setTorches(player.torches);
+    hud.setSlot(0);
+    hud.setHazard(hazard.state());
+    hud.setComms(MIRA_INTRO);
+    hud.setTint(0);
+  }
+
+  // --- damage and the end of a run -----------------------------------------
+
+  function endRun(won) {
+    if (mode !== MODE.PLAY) return;
+    // The Heart is the 300 m mark, even though its cell sits a few metres high.
+    maxDepth = won ? 300 : Math.min(300, Math.round(maxDepth));
+    bestDepth = Math.max(bestDepth, maxDepth);
+    saveBest();
+    hud.setBest(bestDepth);
+    hud.setDepth(maxDepth);
+
+    lastResult = tallyRun({
+      gems: player.gems,
+      depth: maxDepth,
+      elapsed,
+      torches: player.torches,
+      hearts: player.hearts,
+    });
+
+    mode = won ? MODE.WON : MODE.LOST;
+    hud.showEnd(won, lastResult);
+    if (won) {
+      audio.claim();
+      hud.callout('THE HEART IS YOURS', 'gold', 3200);
+    } else {
+      audio.lose();
+      hud.callout('OUT OF HEARTS', 'danger', 3200);
+    }
+  }
+
+  function hurt(reason) {
+    if (mode !== MODE.PLAY || hurtTimer > 0) return false;
+    hurtTimer = HURT_COOLDOWN;
+    player.hearts = Math.max(0, player.hearts - 1);
+    player.damageFlash = 1;
+    hitShake = 0.9;
+    audio.hurt();
+    hud.setHearts(player.hearts);
+    hud.callout(reason, 'danger', 1600);
+    hud.setTint(1);
+    if (player.hearts <= 0) {
+      endRun(false);
+      return true;
+    }
+    if (player.hearts === 1) hud.setComms(miraEvent('low'));
+    return true;
   }
 
   // --- falling blocks -------------------------------------------------------
+
+  function addFalling(x, y, z, id) {
+    const mesh = new THREE.Mesh(boxGeometry, materialFor(id));
+    mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+    renderer.effects.add(mesh);
+    const fall = { x, z, y, id, vy: 0, mesh };
+    falling.push(fall);
+    return fall;
+  }
 
   function dropBlock(x, y, z) {
     const id = world.get(x, y, z);
     if (!BLOCKS[id].loose || y <= 3) return;
     applyEdit(world, x, y, z, B.AIR);
     chunks.markCells([world.index(x, y, z)]);
-    const mesh = new THREE.Mesh(boxGeometry, materialFor(id));
-    mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
-    renderer.effects.add(mesh);
-    falling.push({ x, z, y, id, vy: 0, mesh });
+    addFalling(x, y, z, id);
   }
 
   function wakeLoose(x, y, z, radius = 1) {
@@ -86,7 +232,42 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     }
   }
 
+  /** Rain loose rock over the fall zone around the player. Returns how many. */
+  function spawnCaveIn() {
+    const count = HAZARD.rocksMin + Math.floor(Math.random() * (HAZARD.rocksMax - HAZARD.rocksMin + 1));
+    const id = player.depth >= 180 ? B.CRAG : B.GRAVEL;
+    const feet = Math.floor(player.y);
+    let spawned = 0;
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      // The first rocks drop on the delver's own cell, so standing still under a
+      // warning is punished; the rest scatter over the fall zone.
+      const radius = i < 2 ? Math.random() * 0.4 : 0.8 + Math.random() * 2.9;
+      const x = Math.floor(player.x + Math.cos(angle) * radius);
+      const z = Math.floor(player.z + Math.sin(angle) * radius);
+      let y = -1;
+      for (let yy = feet + 7; yy >= feet + 2; yy -= 1) {
+        if (world.get(x, yy, z) === B.AIR) {
+          y = yy;
+          break;
+        }
+      }
+      if (y < 0) continue;
+      addFalling(x, y, z, id).vy = -2;
+      spawned += 1;
+    }
+
+    if (spawned > 0) {
+      caveIns += 1;
+      audio.collapse();
+      hitShake = Math.max(hitShake, 0.75);
+    }
+    return spawned;
+  }
+
   function updateFalling(dt) {
+    const half = PLAYER.half;
     for (let i = falling.length - 1; i >= 0; i -= 1) {
       const fall = falling[i];
       fall.vy -= GRAVITY * dt;
@@ -94,7 +275,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       let remaining = -fall.vy * dt;
       let landed = false;
       while (remaining > 0 && !landed) {
-        const step = Math.min(0.4, remaining);
+        const step = Math.min(0.35, remaining);
         remaining -= step;
         fall.y -= step;
         const cell = Math.floor(fall.y);
@@ -109,30 +290,29 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       }
       fall.mesh.position.set(fall.x + 0.5, fall.y + 0.5, fall.z + 0.5);
 
-      // A block landing on the player hurts.
-      const half = PLAYER.half;
-      const dx = Math.abs(fall.x + 0.5 - player.x) < half + 0.5;
-      const dz = Math.abs(fall.z + 0.5 - player.z) < half + 0.5;
-      const dy = fall.y < player.y + PLAYER.height && fall.y + 1 > player.y;
+      const overlap =
+        fall.x + 1 > player.x - half &&
+        fall.x < player.x + half &&
+        fall.z + 1 > player.z - half &&
+        fall.z < player.z + half &&
+        fall.y < player.y + PLAYER.height &&
+        fall.y + 1 > player.y;
+
+      if (overlap && hurt('HIT BY FALLING ROCK')) {
+        // the rock shatters on the delver instead of burying them
+      }
 
       if (landed) {
         const cell = Math.floor(fall.y);
-        const target = world.get(fall.x, cell, fall.z);
-        if (target === B.AIR || target === B.LAVA || target === B.TORCH) {
-          applyEdit(world, fall.x, cell, fall.z, fall.id);
-          chunks.markCells([world.index(fall.x, cell, fall.z)]);
+        if (!overlap) {
+          const target = world.get(fall.x, cell, fall.z);
+          if (target === B.AIR || target === B.LAVA || target === B.TORCH) {
+            applyEdit(world, fall.x, cell, fall.z, fall.id);
+            chunks.markCells([world.index(fall.x, cell, fall.z)]);
+          }
         }
         renderer.effects.remove(fall.mesh);
         falling.splice(i, 1);
-        if (dx && dz && dy) {
-          player.health -= 22;
-          player.damageFlash = 1;
-          audio.hurt();
-          hud.message('Crushed by falling rock', 1500);
-        }
-      } else if (dx && dz && dy) {
-        player.health -= 14 * dt;
-        player.damageFlash = 0.6;
       }
     }
   }
@@ -148,20 +328,29 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
   function dig() {
     const hit = aim();
     if (!hit) return;
+    if (hit.id === B.HEART) {
+      claim();
+      return;
+    }
     if (unbreakable(hit.id)) {
-      if (hit.id === B.HEART) hud.message('It answers your hand, but it will not break. Claim it with E.', 2600);
-      else hud.message('Bedrock. The floor of the world.', 1600);
+      hud.message('Bedrock. The floor of the world.', 1600);
       return;
     }
     const gem = BLOCKS[hit.id].gem;
     applyEdit(world, hit.x, hit.y, hit.z, B.AIR);
     chunks.markCells([world.index(hit.x, hit.y, hit.z)]);
     audio.dig(hit.id === B.DIRT || hit.id === B.CLAY);
+    if (hit.id === B.TORCH) {
+      player.torches = Math.min(TORCHES, player.torches + 1);
+      hud.setTorches(player.torches);
+    }
     if (gem) {
       player.gems[gem] += 1;
       hud.setGems(player.gems);
       audio.gem(gem);
-      hud.message(`${BLOCKS[hit.id].name} cut free`, 1600);
+      const label = GEMS.find((entry) => entry.key === gem)?.label ?? gem;
+      hud.callout(`+1 ${label.toUpperCase()}`, 'gold', 1700);
+      if (Math.random() < 0.22) hud.setComms(miraEvent('gem'));
     }
     wakeLoose(hit.x, hit.y, hit.z, hit.id === B.CRAG ? 1 : 0);
     if (Math.random() < 0.06) wakeLoose(hit.x, hit.y, hit.z, 1);
@@ -171,17 +360,23 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     const hit = aim();
     if (!hit) return;
     const id = HOTBAR[inputSlot];
+    if (id === B.TORCH && player.torches <= 0) {
+      hud.callout('NO TORCHES LEFT', 'danger', 1500);
+      return;
+    }
     const cell = placeCell(world, player, hit, id);
     if (!cell) return;
     applyEdit(world, cell.x, cell.y, cell.z, id);
     chunks.markCells([world.index(cell.x, cell.y, cell.z)]);
     audio.place();
-    if (id === B.TORCH) hud.message('Torch set', 1200);
+    if (id === B.TORCH) {
+      player.torches -= 1;
+      hud.setTorches(player.torches);
+      hud.message('Torch set', 1200);
+    }
   }
 
   // --- frame ----------------------------------------------------------------
-
-  let inputSlot = 0;
 
   function titleCamera(time) {
     const angle = Math.PI * 0.5 + Math.sin(time * 0.09) * 0.42;
@@ -193,11 +388,20 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     };
   }
 
+  function eyePosition(shake) {
+    const amount = shake * 0.085;
+    return {
+      x: player.x + Math.sin(elapsed * 47.3) * amount,
+      y: player.y + eyeHeight(player) + Math.sin(elapsed * 63.1) * amount * 0.8,
+      z: player.z + Math.cos(elapsed * 41.7) * amount,
+    };
+  }
+
   function update(dt, input) {
     elapsed += dt;
+
     if (mode === MODE.TITLE) {
       const eye = titleCamera(elapsed);
-      // aim at the camp, a little below the horizon so the shaft mouth shows
       const dx = CAMP_X + 0.5 - eye.x;
       const dz = CAMP_Z + 0.5 - eye.z;
       const dist = Math.hypot(dx, dz);
@@ -210,15 +414,34 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       return;
     }
 
+    if (mode === MODE.LOADING) {
+      chunks.update(11);
+      const progress = chunks.total === 0 ? 1 : 1 - chunks.pending / chunks.total;
+      hud.setLoading(Math.max(0.02, Math.min(1, progress)));
+      renderer.setView({ x: SPAWN.x, y: STAND_Y + 5, z: SPAWN.z + 3 }, 0, -0.08);
+      renderer.setDepth(0);
+      renderer.setTarget(null);
+      renderer.updateHeart(dt);
+      if (chunks.pending === 0) {
+        hud.setLoading(1);
+        hud.hideLoading();
+        hud.showHud(true);
+        mode = MODE.PLAY;
+        hud.message('The shaft breathes warm air. Down you go.', 3200);
+        hud.setComms(miraAmbient(0));
+      }
+      return;
+    }
+
     if (mode === MODE.PAUSED || mode === MODE.STILL) {
-      renderer.setView({ x: player.x, y: player.y + eyeHeight(player), z: player.z }, player.yaw, player.pitch);
+      renderer.setView(eyePosition(0), player.yaw, player.pitch);
       renderer.setDepth(player.depth, 1 + Math.sin(elapsed * 9) * 0.04);
       renderer.updateHeart(dt);
       return;
     }
 
     if (mode !== MODE.PLAY) {
-      renderer.setView({ x: player.x, y: player.y + eyeHeight(player), z: player.z }, player.yaw, player.pitch);
+      renderer.setView(eyePosition(0), player.yaw, player.pitch);
       renderer.setDepth(player.depth);
       renderer.updateHeart(dt);
       return;
@@ -227,55 +450,77 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     inputSlot = input.state.slot;
     player.yaw = input.state.yaw;
     player.pitch = input.state.pitch;
+    hurtTimer = Math.max(0, hurtTimer - dt);
+    hitShake = Math.max(0, hitShake - dt * 1.7);
 
-    events.hurt = 0;
-    events.died = false;
     events.landed = 0;
+    events.lava = false;
     stepPlayer(player, world, input.move(), dt, events);
-    if (events.landed > 6) {
-      audio.fall();
-      if (events.hurt) hud.message(`You hit the rock hard (−${Math.round(events.hurt)})`, 1800);
-    }
-    if (events.died) {
-      mode = MODE.LOST;
-      audio.lose();
-      hud.showEnd(false, [
-        `You stopped at ${Math.round(player.depth)} m.`,
-        `Gems cut: ${Object.values(player.gems).reduce((a, b) => a + b, 0)}`,
-        'The mountain keeps what it holds.',
-      ]);
-      return;
-    }
+    if (events.lava) hurt('LAVA!');
+    if (events.landed > 6) audio.fall();
+    if (mode !== MODE.PLAY) return;
 
     updateFalling(dt);
+    if (mode !== MODE.PLAY) return;
 
     const clicks = input.takeClicks();
     if (clicks.dig) dig();
     if (clicks.place) build();
 
+    const beat = hazard.update(dt, player.depth);
+    if (beat.rumble) audio.rumble();
+    if (beat.warn) {
+      hud.callout('CAVE-IN INCOMING!', 'danger', 2600);
+      hud.setComms(miraEvent('caveIn'));
+    }
+    if (beat.lavaWarn) {
+      hud.callout('LAVA RISING', 'danger', 2600);
+      hud.setComms(miraEvent('lava'));
+      audio.rumble();
+    }
+    if (beat.lavaRose) audio.rumble();
+    if (beat.strike) spawnCaveIn();
+
     const hit = aim();
     renderer.setTarget(hit);
 
-    const eye = { x: player.x, y: player.y + eyeHeight(player), z: player.z };
-    renderer.setView(eye, player.yaw, player.pitch);
+    const shake = Math.max(hitShake, hazard.shake);
+    renderer.setView(eyePosition(shake), player.yaw, player.pitch);
     renderer.setDepth(player.depth, 1 + Math.sin(elapsed * 9) * 0.04);
     renderer.updateHeart(dt);
 
+    maxDepth = Math.max(maxDepth, player.depth);
+    if (maxDepth > bestDepth) {
+      bestDepth = maxDepth;
+      hud.setBest(bestDepth);
+    }
     hud.setDepth(player.depth);
-    hud.setHealth(player.health);
+    hud.setHearts(player.hearts);
+    hud.setTorches(player.torches);
     hud.setSlot(inputSlot);
+    hud.setHazard(hazard.state());
 
-    const band = stratumAt(player.depth).name;
-    if (band !== lastBand) {
-      lastBand = band;
-      hud.message(band, 2600);
+    const band = stratumAt(player.depth);
+    if (band.name !== lastBand) {
+      lastBand = band.name;
+      hud.callout(`NEW STRATUM — ${band.name.toUpperCase()}`, 'mint', 2800);
+      hud.setComms(miraAmbient(player.depth));
+      commsClock = 0;
+    }
+
+    commsClock += dt;
+    if (commsClock > 13) {
+      commsClock = 0;
+      if (player.depth > 240) hud.setComms(miraEvent('last'));
+      else hud.setComms(miraAmbient(player.depth));
     }
 
     const heartCenter = { x: HEART.x + 0.5, y: HEART.y + 0.4, z: HEART.z + 0.5 };
+    const eye = eyePosition(0);
     heartDistance = Math.hypot(eye.x - heartCenter.x, eye.y - heartCenter.y, eye.z - heartCenter.z);
-    if (heartDistance < 4.2) {
-      if (input.takeClaim()) claim();
-      else if (Math.random() < 0.01) hud.message('Press E to claim the Heart', 1500);
+    if (heartDistance < 4.2 && input.takeClaim()) claim();
+    else if (heartDistance < 4.2 && Math.random() < 0.01) {
+      hud.message('Press E to claim the Heart', 1500);
     }
 
     hud.setTint(player.damageFlash + (player.inLava ? 0.35 : 0));
@@ -283,14 +528,9 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
 
   function claim() {
     if (mode !== MODE.PLAY) return;
-    mode = MODE.WON;
     player.claimed = true;
-    hud.showEnd(true, [
-      `Depth reached: ${Math.round(player.depth)} m.`,
-      `Gems cut: ${Object.values(player.gems).reduce((a, b) => a + b, 0)}`,
-      'The Heart of the Mountain is yours.',
-    ]);
-    audio.claim();
+    hud.setComms(miraEvent('heart'));
+    endRun(true);
   }
 
   /** Back to the title view (used by the staged start screenshot). */
@@ -304,12 +544,8 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
   }
 
   function start() {
-    if (mode === MODE.TITLE) reset();
-    else if (mode === MODE.WON || mode === MODE.LOST) reset();
-    else if (mode === MODE.PAUSED) {
-      mode = MODE.PLAY;
-      hud.showPause(false);
-    }
+    if (mode === MODE.PLAY) return;
+    reset();
   }
 
   function pause() {
@@ -337,6 +573,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     renderer,
     hud,
     chunks,
+    hazard,
     get mode() {
       return mode;
     },
@@ -345,6 +582,18 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     },
     get heartDistance() {
       return heartDistance;
+    },
+    get bestDepth() {
+      return bestDepth;
+    },
+    get maxDepth() {
+      return maxDepth;
+    },
+    get caveIns() {
+      return caveIns;
+    },
+    get result() {
+      return lastResult;
     },
     loadStep,
     update,
@@ -356,5 +605,9 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     reset,
     aim,
     claim,
+    dig,
+    build,
+    hurt,
+    spawnCaveIn,
   };
 }
