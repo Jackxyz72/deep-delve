@@ -240,6 +240,30 @@ export function createHazard({ world, applyEdit, markCells, random = Math.random
     return state();
   }
 
+  /**
+   * Hold the panel in the state that belongs to a depth, for a staged still:
+   * a tremor building in the Hollows, a surge on the Heart's floor. Returns the
+   * state so the HUD can draw it directly.
+   */
+  function stage(depth, kind = PHASE.TREMOR) {
+    stability = stratumAt(depth).stability;
+    lastDepth = depth;
+    if (kind === PHASE.LAVA) {
+      phase = PHASE.STABLE;
+      timer = 0;
+      total = 1;
+      surgeWarnLeft = 0;
+      surgeLeft = Math.round((HAZARD.lavaWarn + HAZARD.lavaFor) * 0.65);
+    } else {
+      surgeLeft = 0;
+      surgeWarnLeft = 0;
+      phase = PHASE.TREMOR;
+      timer = 2.6;
+      total = 3.2;
+    }
+    return state();
+  }
+
   /** Wind the clock in so the next step opens a tremor. */
   function windUp() {
     phase = PHASE.STABLE;
@@ -250,6 +274,7 @@ export function createHazard({ world, applyEdit, markCells, random = Math.random
   return {
     update,
     state,
+    stage,
     reset,
     force,
     windUp,
