@@ -108,7 +108,7 @@ const def = (id, name, color, opts = {}) => ({
 
 export const BLOCKS = [
   def(B.AIR, 'Air', 0x000000, { solid: false, opaque: false }),
-  def(B.GRASS, 'Grass', 0x64a83e, { tex: TEX.GRASS }),
+  def(B.GRASS, 'Grass', 0x567442, { tex: TEX.GRASS }),
   def(B.DIRT, 'Dirt', 0x7c5333, { tex: TEX.DIRT }),
   def(B.WOOD, 'Timber', 0x6a4525, { tex: TEX.WOOD }),
   def(B.PLANK, 'Plank', 0xb08148, { tex: TEX.PLANK }),

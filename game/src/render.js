@@ -143,8 +143,8 @@ export function createRenderer(canvas, THREE) {
 
         if (tex == 1) { // grass: blades on the crown, a green lip over dirt on the sides
           if (n.y > 0.5) {
-            detail = 0.74 + 0.5 * vnoise(uv * 5.0) + 0.16 * vnoise(uv * 23.0);
-            detail += smoothstep(0.9, 1.0, hash21(floor(uv * 15.0))) * 0.22;
+            detail = 0.72 + 0.34 * vnoise(uv * 5.0) + 0.12 * vnoise(uv * 23.0);
+            detail += smoothstep(0.9, 1.0, hash21(floor(uv * 15.0))) * 0.14;
           } else {
             float lip = smoothstep(0.8, 0.98, cell.y);
             float dirt = 0.78 + 0.26 * vnoise(uv * 8.0) + 0.1 * (fine - 0.5);
@@ -179,18 +179,24 @@ export function createRenderer(canvas, THREE) {
           float chunk = vnoise(uv * 3.1);
           detail = 0.6 + 0.72 * chunk + 0.14 * vnoise(uv * 9.0);
         } else if (tex == 10) { // lava, torch flame, the Heart itself
-          float flow = vnoise(uv * 3.4 + vec2(uTime * 0.35, uTime * 0.22));
-          float crust = smoothstep(0.42, 0.72, vnoise(uv * 1.6 + vec2(11.0, 3.0) - vec2(uTime * 0.02)));
-          detail = 0.55 + 0.8 * flow;
-          detail *= 1.0 - 0.55 * crust;
+          // Two advecting flow fields over a slow swell, so a lava field reads
+          // as one moving sheet of liquid rather than a grid of tinted tiles.
+          float flow = vnoise(uv * 2.7 + vec2(uTime * 0.33, uTime * 0.21));
+          float cross = vnoise(uv * 4.3 - vec2(uTime * 0.17, uTime * 0.29) + 13.0);
+          float swell = vnoise(uv * 0.42 + vec2(uTime * 0.05, -uTime * 0.04));
+          float crust = smoothstep(0.46, 0.78, vnoise(uv * 1.15 + vec2(11.0, 3.0) - vec2(uTime * 0.03)));
+          detail = (0.62 + 0.5 * flow + 0.2 * cross) * (0.78 + 0.46 * swell);
+          detail *= 1.0 - 0.42 * crust;
         } else if (tex == 11) { // bedrock: dead stone
           detail = 0.72 + 0.3 * vnoise(uv * 5.0) + 0.12 * (fine - 0.5);
         }
 
         // Edge shading: each face darkens a touch where it meets its neighbours,
         // which makes the block grid legible without a single texture file.
+        // Glowing surfaces (lava, flame) keep their edges, so liquid has no grid.
         float edge = min(min(cell.x, 1.0 - cell.x), min(cell.y, 1.0 - cell.y));
-        detail *= 0.87 + 0.13 * smoothstep(0.0, 0.07, edge);
+        float edgeShade = 0.87 + 0.13 * smoothstep(0.0, 0.07, edge);
+        detail *= mix(edgeShade, 1.0, clamp(vGlow, 0.0, 1.0) * 0.85);
 
         float d = distance(vWorld, uPlayerPos);
         float att = clamp(1.0 - d / uPlayerRange, 0.0, 1.0);
@@ -201,6 +207,13 @@ export function createRenderer(canvas, THREE) {
         vec3 col = vColor * detail * (0.035 + 0.965 * bright);
         // Sunlight up top is low and orange; torchlight deep down stays warm.
         col *= mix(vec3(1.0), uSunTint, clamp(vLight, 0.0, 1.0) * uWarm);
+
+        // A hot seam riding the flow, so the brightest lava is never twice in the
+        // same place and the field keeps moving between frames.
+        if (tex == 10 && vGlow > 0.5) {
+          float seam = smoothstep(0.55, 0.95, vnoise(uv * 1.9 + vec2(uTime * 0.25, -uTime * 0.18) + 21.0));
+          col = mix(col, col * vec3(1.22, 1.02, 0.68), seam);
+        }
 
         vec3 glowAdd = vec3(0.0);
 
@@ -284,7 +297,7 @@ export function createRenderer(canvas, THREE) {
         uFogNear: uniforms.uFogNear,
         uFogFar: uniforms.uFogFar,
         uCam: uniforms.uCam,
-        uColor: { value: new THREE.Color(0x4d7338) },
+        uColor: { value: new THREE.Color(0x44613a) },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -409,11 +422,24 @@ export function createRenderer(canvas, THREE) {
   treeLine.renderOrder = -4;
   scene.add(treeLine);
 
-  // The Heart: a big faceted gem on its plinth, turning slowly.
+  // The Heart: a cut gem — a tall, eight-faceted octahedron with a bright core,
+  // hovering clear of its plinth — turning slowly.
   const heartGroup = new THREE.Group();
   heartGroup.position.set(HEART_GEM.x, HEART_GEM.y, HEART_GEM.z);
 
-  const gemGeo = new THREE.IcosahedronGeometry(1.85, 1);
+  // An octahedron with a shallow crown and a deep pavilion: eight kite facets,
+  // a table-sized top and a pointed base, the profile of a cut stone.
+  const gemGeo = new THREE.OctahedronGeometry(1, 0);
+  {
+    const pos = gemGeo.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const y = pos.getY(i);
+      pos.setX(i, pos.getX(i) * 1.04);
+      pos.setZ(i, pos.getZ(i) * 1.04);
+      pos.setY(i, y >= 0 ? y * 0.86 : y * 1.9);
+    }
+    pos.needsUpdate = true;
+  }
   const gemPos = gemGeo.attributes.position;
   const gemCol = new Float32Array(gemPos.count * 3);
   const va = new THREE.Vector3();
@@ -430,8 +456,12 @@ export function createRenderer(canvas, THREE) {
     e1.subVectors(vb, va);
     e2.subVectors(vc, va);
     nrm.crossVectors(e1, e2).normalize();
-    const shade = 0.24 + 0.76 * Math.abs(nrm.dot(keyLight));
-    const warm = 0.85 + 0.3 * Math.abs(nrm.y);
+    // Steep facet contrast, plus a small fixed per-face wobble, so the stone
+    // reads as cut glass instead of one flat silhouette.
+    const facet = Math.abs(nrm.dot(keyLight));
+    const shade = 0.12 + 0.88 * Math.pow(facet, 0.7);
+    const wobble = 0.92 + 0.16 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1);
+    const warm = (0.85 + 0.3 * Math.abs(nrm.y)) * wobble;
     for (let k = 0; k < 3; k += 1) {
       gemCol[(i + k) * 3] = Math.min(1, (1.05 * shade + 0.1) * warm);
       gemCol[(i + k) * 3 + 1] = Math.min(1, (0.42 * shade + 0.03) * warm);
@@ -443,15 +473,13 @@ export function createRenderer(canvas, THREE) {
     gemGeo,
     new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.96 }),
   );
+  const coreGeo = new THREE.OctahedronGeometry(0.52, 0);
+  coreGeo.scale(1.15, 1.5, 1.15);
   const core = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.85, 1),
-    new THREE.MeshBasicMaterial({ color: 0xffe4f6, transparent: true, opacity: 0.9 }),
+    coreGeo,
+    new THREE.MeshBasicMaterial({ color: 0xffe4f6, transparent: true, opacity: 0.75 }),
   );
-  const shell = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(2.34, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffc2e6, wireframe: true, transparent: true, opacity: 0.4 }),
-  );
-  heartGroup.add(gem, core, shell);
+  heartGroup.add(gem, core);
   scene.add(heartGroup);
 
   // A soft halo, drawn from a generated canvas so no file is needed.
@@ -473,7 +501,7 @@ export function createRenderer(canvas, THREE) {
       depthWrite: false,
     }),
   );
-  halo.scale.set(15, 15, 1);
+  halo.scale.set(11, 11, 1);
   halo.position.copy(heartGroup.position);
   scene.add(halo);
 

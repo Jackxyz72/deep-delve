@@ -26,8 +26,8 @@ export const SHAFT = { x0: 19, x1: 21, z0: 19, z1: 21 };
 /** Where the Heart waits: the block cell, and the hall around it. */
 export const HEART = { x: 20, y: 11, z: 30 };
 export const HEART_ROOM = { x0: 6, x1: 33, y0: 8, y1: 24, z0: 6, z1: 35 };
-/** The Heart's gem floats above its plinth here, drawn bigger than its block. */
-export const HEART_GEM = { x: HEART.x + 0.5, y: HEART.y + 2.2, z: HEART.z + 0.5 };
+/** The Heart's gem floats clear above its plinth here, drawn bigger than its block. */
+export const HEART_GEM = { x: HEART.x + 0.5, y: HEART.y + 2.7, z: HEART.z + 0.5 };
 
 const BAND = {
   topsoil: [268, 307],
@@ -244,8 +244,11 @@ export function generateWorld(seed = 7) {
       const z = HEART.z + dz;
       place(x, HEART_ROOM.y0, z, ring === 2 ? B.GOLD : B.OBSIDIAN);
       if (ring <= 1) {
-        place(x, HEART_ROOM.y0 + 1, z, ring === 1 ? B.GOLD : B.OBSIDIAN);
-        place(x, HEART_ROOM.y0 + 2, z, ring === 1 ? B.GOLD : B.OBSIDIAN);
+        // Dark stone steps, with gold kept to the corner posts of each tier so
+        // the plinth reads as a stepped base and not one gold slab.
+        const corner = Math.abs(dx) === 1 && Math.abs(dz) === 1;
+        place(x, HEART_ROOM.y0 + 1, z, corner ? B.GOLD : B.OBSIDIAN);
+        place(x, HEART_ROOM.y0 + 2, z, corner ? B.GOLD : B.OBSIDIAN);
       }
     }
   }
