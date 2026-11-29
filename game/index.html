@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <title>Deep Delve</title>
 <style>
@@ -221,6 +221,67 @@
     #side { width: 208px; }
     #objective .conditions { display: none; }
     #hotbar .slot { width: 58px; height: 52px; }
+  }
+
+  /* Touch controls: built by touch.js only on touch devices, and shown only
+     while the dive is in play. Same palette as the HUD, thumb-sized targets. */
+  #touch { display: none; position: fixed; inset: 0; z-index: 18; pointer-events: none; font-family: var(--mono); }
+  #touch.on { display: block; }
+  body.touch-mode #game, #touch, #touch * { touch-action: none; }
+
+  #look { position: absolute; top: 0; right: 0; bottom: 0; width: 50%; pointer-events: auto; touch-action: none; }
+
+  #stick {
+    position: absolute; left: 18px; bottom: 18px; width: 132px; height: 132px;
+    border-radius: 50%; pointer-events: auto; touch-action: none;
+    background: radial-gradient(circle, rgba(10, 13, 20, 0.62), rgba(5, 8, 13, 0.4));
+    border: 1px solid var(--line);
+    box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+  #stick i {
+    position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+    border-radius: 50%; background: rgba(243, 201, 105, 0.2);
+    border: 1px solid rgba(243, 201, 105, 0.75);
+    box-shadow: 0 0 18px rgba(243, 201, 105, 0.22);
+  }
+
+  #buttons { position: absolute; right: 16px; bottom: 18px; display: grid; grid-template-columns: 74px 74px; gap: 10px; pointer-events: none; }
+  #buttons button {
+    pointer-events: auto; touch-action: none; height: 64px; min-width: 56px;
+    border: 1px solid rgba(243, 201, 105, 0.55); border-radius: 3px;
+    background: linear-gradient(180deg, rgba(8, 11, 18, 0.78), rgba(5, 8, 13, 0.6));
+    color: #f6e7c5; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  }
+  #buttons button.down { background: rgba(243, 201, 105, 0.28); border-color: var(--gold); color: #fff6e2; }
+  #buttons button.wide { grid-column: span 2; }
+
+  /* Narrow phone screens: make the HUD columns fit side by side and let the
+     objective and callouts wrap instead of running off the glass. */
+  body.touch-mode #objective { width: 92vw; top: 10px; }
+  body.touch-mode #objective .obj-title { font-size: 12px; letter-spacing: 0.12em; }
+  body.touch-mode #objective .kicker { font-size: 8px; }
+  body.touch-mode #objective .track-note { font-size: 7px; letter-spacing: 0.1em; margin-top: 15px; }
+  body.touch-mode #mission { top: 84px; left: 10px; width: 148px; padding: 8px 9px 9px; }
+  body.touch-mode #mission .depth-big { font-size: 38px; }
+  body.touch-mode #side { top: 84px; right: 10px; width: 188px; }
+  body.touch-mode #stratum .band-name { font-size: 17px; }
+  body.touch-mode #comms .comms-text { font-size: 11.5px; }
+  body.touch-mode .callout { white-space: normal; max-width: 88vw; text-align: center; font-size: 11px; }
+  body.touch-mode #title h1 { font-size: clamp(30px, 10.5vw, 52px); letter-spacing: 0.1em; text-indent: 0.1em; }
+
+  body.touch-mode #hotbar { bottom: 236px; gap: 6px; }
+  body.touch-mode #hotbar .slot { width: 46px; height: 46px; pointer-events: auto; }
+  body.touch-mode #hotbar .slot .swatch { width: 14px; height: 14px; }
+  body.touch-mode #hotbar .slot .name { font-size: 7px; letter-spacing: 0; }
+  body.touch-mode #callouts { bottom: 292px; }
+
+  @media (max-height: 560px) {
+    #stick { width: 110px; height: 110px; }
+    #stick i { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+    #buttons button { height: 56px; }
+    body.touch-mode #hotbar { bottom: 202px; }
+    body.touch-mode #callouts { bottom: 258px; }
   }
 </style>
 </head>

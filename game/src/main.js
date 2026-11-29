@@ -46,6 +46,7 @@ function runGame() {
   });
   hud.showTitle(true);
   hud.showHud(false);
+  window.__input = input;
 
   function begin() {
     audio.unlock();
@@ -95,6 +96,8 @@ function runGame() {
       game.pause();
       hud.showPause(true);
     }
+    // Touch controls only exist while diving: never over the title or a tally.
+    input.setTouchVisible(game.mode === MODE.PLAY);
     game.update(dt, input);
     renderer.draw();
   }

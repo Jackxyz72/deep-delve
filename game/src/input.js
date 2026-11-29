@@ -2,20 +2,28 @@
 // number keys for the hotbar, and a couple of one-shot actions.
 
 import { SENSITIVITY } from './config.js';
+import { createTouchUI, isTouchDevice } from './touch.js';
 
 export function createInput(canvas, { onPauseRequest } = {}) {
   const keys = new Set();
+  const touchMode = isTouchDevice();
   const state = {
     yaw: 0,
     pitch: -0.05,
-    locked: false,
+    // Touch never takes pointer lock; it is always "in" the game.
+    locked: touchMode,
     dig: false,
     place: false,
     claim: false,
+    digHeld: false,
+    jumpHeld: false,
+    joyX: 0,
+    joyY: 0,
     slot: 0,
     wheel: 0,
     usingPointer: false,
   };
+  const touch = touchMode ? createTouchUI(state) : null;
 
   const wants = (code) => keys.has(code);
   let pauseHandler = onPauseRequest;
@@ -41,7 +49,7 @@ export function createInput(canvas, { onPauseRequest } = {}) {
   });
 
   document.addEventListener('pointerlockchange', () => {
-    state.locked = document.pointerLockElement === canvas;
+    state.locked = touchMode || document.pointerLockElement === canvas;
     if (!state.locked) keys.clear();
   });
 
@@ -72,18 +80,39 @@ export function createInput(canvas, { onPauseRequest } = {}) {
   );
 
   function move() {
+    // The stick feeds the same axes as WASD: push up to walk where you look.
+    let forward = (wants('KeyW') ? 1 : 0) - (wants('KeyS') ? 1 : 0) - state.joyY;
+    let strafe = (wants('KeyD') ? 1 : 0) - (wants('KeyA') ? 1 : 0) + state.joyX;
+    const joyLen = Math.hypot(state.joyX, state.joyY);
+    const len = Math.hypot(forward, strafe);
+    if (len > 1) {
+      forward /= len;
+      strafe /= len;
+    }
     return {
-      forward: (wants('KeyW') ? 1 : 0) - (wants('KeyS') ? 1 : 0),
-      strafe: (wants('KeyD') ? 1 : 0) - (wants('KeyA') ? 1 : 0),
-      jump: wants('Space'),
-      sprint: wants('ShiftLeft') || wants('ShiftRight'),
+      forward,
+      strafe,
+      jump: wants('Space') || state.jumpHeld,
+      // A fully pushed stick is a run; the keyboard keeps its Shift key.
+      sprint: wants('ShiftLeft') || wants('ShiftRight') || joyLen > 0.97,
     };
   }
+
+  let touchDigAt = 0;
 
   function takeClicks() {
     const clicks = { dig: state.dig, place: state.place };
     state.dig = false;
     state.place = false;
+    // DIG is a held button: repeat at a readable pace, like leaning on a
+    // desktop button would if a block took more than one swing.
+    if (state.digHeld) {
+      const now = performance.now();
+      if (now - touchDigAt >= 160) {
+        clicks.dig = true;
+        touchDigAt = now;
+      }
+    }
     return clicks;
   }
 
@@ -94,6 +123,7 @@ export function createInput(canvas, { onPauseRequest } = {}) {
   }
 
   function requestLock() {
+    if (touchMode) return;
     state.usingPointer = true;
     if (canvas.requestPointerLock) canvas.requestPointerLock();
   }
@@ -110,6 +140,8 @@ export function createInput(canvas, { onPauseRequest } = {}) {
     requestLock,
     releaseLock,
     isLocked: () => state.locked,
+    isTouch: touchMode,
+    setTouchVisible: (on) => touch?.show(on),
     setPauseHandler: (fn) => {
       pauseHandler = fn;
     },
