@@ -49,6 +49,7 @@ function runGame() {
 
   function begin() {
     audio.unlock();
+    audio.ui();
     if (game.mode === MODE.PAUSED) game.resume();
     else game.start();
     input.requestLock();
@@ -61,6 +62,7 @@ function runGame() {
   const endSheet = document.getElementById('end');
   endSheet.addEventListener('click', () => {
     audio.unlock();
+    audio.ui();
     game.reset();
     input.requestLock();
   });
@@ -68,6 +70,7 @@ function runGame() {
     // the sheet itself already restarts; keep the click from firing twice
     event.stopPropagation();
     audio.unlock();
+    audio.ui();
     game.reset();
     input.requestLock();
   });
@@ -78,6 +81,7 @@ function runGame() {
     }
   });
   document.getElementById('pause').addEventListener('click', () => {
+    audio.ui();
     if (game.mode === MODE.PAUSED) begin();
   });
 

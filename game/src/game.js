@@ -168,7 +168,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     mode = won ? MODE.WON : MODE.LOST;
     hud.showEnd(won, lastResult);
     if (won) {
-      audio.claim();
+      audio.win();
       hud.callout('THE HEART IS YOURS', 'gold', 3200);
     } else {
       audio.lose();
@@ -303,6 +303,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
       }
 
       if (landed) {
+        if (Math.random() < 0.6) audio.impact();
         const cell = Math.floor(fall.y);
         if (!overlap) {
           const target = world.get(fall.x, cell, fall.z);
@@ -368,7 +369,8 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     if (!cell) return;
     applyEdit(world, cell.x, cell.y, cell.z, id);
     chunks.markCells([world.index(cell.x, cell.y, cell.z)]);
-    audio.place();
+    if (id === B.TORCH) audio.torch();
+    else audio.place();
     if (id === B.TORCH) {
       player.torches -= 1;
       hud.setTorches(player.torches);
@@ -474,11 +476,12 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     if (beat.warn) {
       hud.callout('CAVE-IN INCOMING!', 'danger', 2600);
       hud.setComms(miraEvent('caveIn'));
+      audio.warn();
     }
     if (beat.lavaWarn) {
       hud.callout('LAVA RISING', 'danger', 2600);
       hud.setComms(miraEvent('lava'));
-      audio.rumble();
+      audio.lavaWarn();
     }
     if (beat.lavaRose) audio.rumble();
     if (beat.strike) spawnCaveIn();
@@ -505,6 +508,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     const band = stratumAt(player.depth);
     if (band.name !== lastBand) {
       lastBand = band.name;
+      audio.setAmbient(player.depth);
       hud.callout(`NEW STRATUM — ${band.name.toUpperCase()}`, 'mint', 2800);
       hud.setComms(miraAmbient(player.depth));
       commsClock = 0;
