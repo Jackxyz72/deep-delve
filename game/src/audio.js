@@ -1,140 +1,148 @@
-// Sound: every effect is synthesised on the spot, so the game ships no audio
-// files at all. The context opens on the first click; a bed of wind, drone,
-// drips and rumble follows the stratum, and an adaptive backsong rides above
-// it, changing voice at every stratum boundary. Every call is a no-op when the
-// browser has no audio, or the context is still locked.
+// The delve's sound engine. Nothing is loaded from disk: every rumble, chime
+// and note is built out of oscillators and noise buffers at the moment it is
+// needed. The context is only created once the player has interacted with the
+// page; from then on an ambience bed and a stratum-aware backsong run together.
+// All entry points are silent no-ops when Web Audio is missing or still locked.
 
 import { stratumAt } from './config.js';
 
-/** Master level: loud enough for phone earbuds, with the compressor catching peaks. */
-const MASTER_GAIN = 1.35;
+/** Master fader level; the limiter downstream catches the peaks. */
+const HOT = 1.35;
 
-// Per-stratum ambient mix: wind, drone, rumble, drip chance.
-const BED = {
-  'Topsoil Meadows': { wind: 0.07, drone: 0.016, rumble: 0, drip: 0 },
-  'Sunstone Clay': { wind: 0.04, drone: 0.04, rumble: 0.007, drip: 0.3 },
-  'The Darkdeep': { wind: 0.006, drone: 0.07, rumble: 0.016, drip: 0.85 },
-  'Crystal Hollows': { wind: 0, drone: 0.062, rumble: 0.02, drip: 1 },
-  'The Magma Heart': { wind: 0, drone: 0.052, rumble: 0.095, drip: 0.25 },
+/** How long one stratum's music takes to hand over to the next, in seconds. */
+const HANDOVER = 2.5;
+
+// The ambience bed per stratum: airy wind, a low drone and deep rumble levels,
+// plus how often a cave drip may fall.
+const BED_MIX = {
+  'Topsoil Meadows': { air: 0.07, drone: 0.016, deep: 0, drip: 0 },
+  'Sunstone Clay': { air: 0.04, drone: 0.04, deep: 0.007, drip: 0.3 },
+  'The Darkdeep': { air: 0.006, drone: 0.07, deep: 0.016, drip: 0.85 },
+  'Crystal Hollows': { air: 0, drone: 0.062, deep: 0.02, drip: 1 },
+  'The Magma Heart': { air: 0, drone: 0.052, deep: 0.095, drip: 0.25 },
 };
 
-/**
- * The backsong, one voice per stratum. Each pattern is eight steps long; a
- * chord lasts `chordEvery` steps, a melody slot of null rests, and `pulse` is
- * the level of the rhythmic tick that gives the deeper strata their pulse.
- * The dread rises by design: lighter and slower up top, sparse and low in the
- * Darkdeep, cold and ticking in the Hollows, urgent in the Heart.
- */
-const SONGS = {
+// One pattern per stratum. Eight steps to the bar; a fresh chord lands every
+// `bar` steps, `notes` holds one optional melody degree per step, and `tick`
+// is the level of the rhythmic pulse (none up top, a cold ping in the Hollows,
+// a driving thump in the Heart).
+const SCORE = {
   'Topsoil Meadows': {
-    step: 0.5,
+    beat: 0.5,
     root: 130.81,
+    bar: 8,
     chords: [[0, 7, 12], [5, 12, 17], [-3, 4, 9], [2, 9, 14]],
-    chordEvery: 8,
-    melody: [12, null, 15, null, 19, null, 15, 12],
-    leadType: 'sine',
-    pad: 0.055,
-    leadGain: 0.075,
-    bass: 0.075,
-    pulse: 0,
-    pulsePitch: 220,
+    notes: [12, null, 15, null, 19, null, 15, 12],
+    lead: 'sine',
+    padLevel: 0.055,
+    leadLevel: 0.075,
+    bassLevel: 0.075,
+    tick: 0,
+    tickHz: 220,
   },
   'Sunstone Clay': {
-    step: 0.43,
+    beat: 0.43,
     root: 174.61,
+    bar: 8,
     chords: [[0, 7, 12], [-2, 5, 10], [-5, 2, 7], [0, 7, 12]],
-    chordEvery: 8,
-    melody: [12, 14, 17, null, 19, 17, 14, 12],
-    leadType: 'triangle',
-    pad: 0.05,
-    leadGain: 0.08,
-    bass: 0.08,
-    pulse: 0,
-    pulsePitch: 260,
+    notes: [12, 14, 17, null, 19, 17, 14, 12],
+    lead: 'triangle',
+    padLevel: 0.05,
+    leadLevel: 0.08,
+    bassLevel: 0.08,
+    tick: 0,
+    tickHz: 260,
   },
   'The Darkdeep': {
-    step: 0.88,
+    beat: 0.88,
     root: 98.0,
+    bar: 8,
     chords: [[0, 7, 12], [-1, 6, 11], [-5, 2, 7], [0, 7, 13]],
-    chordEvery: 8,
-    melody: [null, null, 0, null, null, null, -1, null],
-    leadType: 'sine',
-    pad: 0.085,
-    leadGain: 0.07,
-    bass: 0.085,
-    pulse: 0,
-    pulsePitch: 160,
+    notes: [null, null, 0, null, null, null, -1, null],
+    lead: 'sine',
+    padLevel: 0.085,
+    leadLevel: 0.07,
+    bassLevel: 0.085,
+    tick: 0,
+    tickHz: 160,
   },
   'Crystal Hollows': {
-    step: 0.36,
+    beat: 0.36,
     root: 164.81,
+    bar: 8,
     chords: [[0, 7, 14], [-2, 5, 12], [3, 10, 15], [-4, 3, 10]],
-    chordEvery: 8,
-    melody: [19, null, 24, null, 26, null, 22, null],
-    leadType: 'sine',
-    pad: 0.045,
-    leadGain: 0.075,
-    bass: 0.06,
-    pulse: 0.55,
-    pulsePitch: 988,
+    notes: [19, null, 24, null, 26, null, 22, null],
+    lead: 'sine',
+    padLevel: 0.045,
+    leadLevel: 0.075,
+    bassLevel: 0.06,
+    tick: 0.55,
+    tickHz: 988,
   },
   'The Magma Heart': {
-    step: 0.24,
+    beat: 0.24,
     root: 73.42,
+    bar: 4,
     chords: [[0, 6, 12], [0, 6, 13], [-1, 5, 11], [0, 6, 12]],
-    chordEvery: 4,
-    melody: [12, 11, 12, 18, 12, 11, 6, 12],
-    leadType: 'sawtooth',
-    pad: 0.06,
-    leadGain: 0.08,
-    bass: 0.095,
-    pulse: 0.7,
-    pulsePitch: 146,
+    notes: [12, 11, 12, 18, 12, 11, 6, 12],
+    lead: 'sawtooth',
+    padLevel: 0.06,
+    leadLevel: 0.08,
+    bassLevel: 0.095,
+    tick: 0.7,
+    tickHz: 146,
   },
 };
 
-const songFor = (depth) => SONGS[stratumAt(Math.max(0, depth)).name] ?? SONGS['Topsoil Meadows'];
-const hz = (root, semis) => root * 2 ** (semis / 12);
+/** The scale degree `step` semitones above `root`. */
+const degree = (root, step) => root * 2 ** (step / 12);
+
+function scoreAt(depth) {
+  const name = stratumAt(Math.max(0, depth)).name;
+  return { pattern: SCORE[name] ?? SCORE['Topsoil Meadows'], name };
+}
 
 export function createAudio() {
   let ctx = null;
   let master = null;
   let bed = null;
-  let dripChance = 0;
+  let dripOdds = 0;
 
-  // Backsong state: two buses so a stratum change crossfades instead of cutting.
-  let musicStarted = false;
-  let musicSong = SONGS['Topsoil Meadows'];
-  let musicSongName = 'Topsoil Meadows';
-  let musicBuses = null;
-  let musicActive = 0;
-  let musicStep = 0;
-  let musicNextAt = 0;
-  let musicTimer = null;
+  // Backsong playback state. Two decks feed the master so that a stratum
+  // change can dissolve one pattern into the next rather than cutting.
+  let running = false;
+  let pattern = SCORE['Topsoil Meadows'];
+  let patternName = 'Topsoil Meadows';
+  let decks = null;
+  let deckIndex = 0;
+  let step = 0;
+  let dueAt = 0;
+  let ticker = null;
 
-  function ensure() {
+  /** Open (or resume) the context; null when the browser cannot make one. */
+  function open() {
     if (ctx) {
       if (ctx.state === 'suspended') {
-        const resumed = ctx.resume();
-        if (resumed && resumed.catch) resumed.catch(() => {});
+        const pending = ctx.resume();
+        if (pending && pending.catch) pending.catch(() => {});
       }
       return ctx;
     }
     try {
-      const Ctor = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-      if (!Ctor) return null;
-      ctx = new Ctor();
+      const Audio = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (!Audio) return null;
+      ctx = new Audio();
       master = ctx.createGain();
-      master.gain.value = MASTER_GAIN;
-      // A soft limiter after the gain, so a sudden cave-in or a full chord never
-      // clips on a phone speaker or headset.
-      const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.value = -8;
-      limiter.knee.value = 10;
-      limiter.ratio.value = 4;
-      limiter.attack.value = 0.003;
-      limiter.release.value = 0.25;
-      master.connect(limiter).connect(ctx.destination);
+      master.gain.value = HOT;
+      // A gentle limiter after the fader: full chords and sudden collapses stay
+      // inside the rails instead of clipping a phone speaker.
+      const rail = ctx.createDynamicsCompressor();
+      rail.threshold.value = -8;
+      rail.knee.value = 10;
+      rail.ratio.value = 4;
+      rail.attack.value = 0.003;
+      rail.release.value = 0.25;
+      master.connect(rail).connect(ctx.destination);
       return ctx;
     } catch {
       ctx = null;
@@ -142,390 +150,408 @@ export function createAudio() {
     }
   }
 
-  function tone({ freq, to, dur = 0.18, type = 'sine', gain = 0.15, delay = 0, bus = null }) {
-    const audio = ensure();
-    if (!audio) return;
-    const start = audio.currentTime + delay;
-    const osc = audio.createOscillator();
-    const amp = audio.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + dur);
-    amp.gain.setValueAtTime(0.0001, start);
-    amp.gain.exponentialRampToValueAtTime(gain, start + 0.012);
-    amp.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    osc.connect(amp).connect(bus ?? master);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
+  /** A single swept oscillator with an envelope. */
+  function blip({ freq, to, dur = 0.18, wave = 'sine', level = 0.15, wait = 0, out = null }) {
+    const a = open();
+    if (!a) return;
+    const at = a.currentTime + wait;
+    const osc = a.createOscillator();
+    const env = a.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq, at);
+    if (to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + dur);
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.exponentialRampToValueAtTime(level, at + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(env).connect(out ?? master);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
   }
 
-  function noise({ dur = 0.2, gain = 0.15, cutoff = 900, delay = 0, highpass = 0, bus = null }) {
-    const audio = ensure();
-    if (!audio) return;
-    const frames = Math.floor(audio.sampleRate * dur);
-    const buffer = audio.createBuffer(1, frames, audio.sampleRate);
+  /** A burst of decaying noise through a lowpass (and optional highpass). */
+  function crunch({ dur = 0.2, level = 0.15, cutoff = 900, wait = 0, from = 0, out = null }) {
+    const a = open();
+    if (!a) return;
+    const frames = Math.floor(a.sampleRate * dur);
+    const buffer = a.createBuffer(1, frames, a.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < frames; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / frames) ** 2;
-    const src = audio.createBufferSource();
-    src.buffer = buffer;
-    const filter = audio.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = cutoff;
-    const amp = audio.createGain();
-    amp.gain.value = gain;
-    if (highpass > 0) {
-      const hp = audio.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = highpass;
-      src.connect(hp).connect(filter).connect(amp).connect(bus ?? master);
-    } else {
-      src.connect(filter).connect(amp).connect(bus ?? master);
+    for (let i = 0; i < frames; i += 1) {
+      const fade = (1 - i / frames) ** 2;
+      data[i] = (Math.random() * 2 - 1) * fade;
     }
-    src.start(audio.currentTime + delay);
+    const src = a.createBufferSource();
+    src.buffer = buffer;
+    const low = a.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = cutoff;
+    const env = a.createGain();
+    env.gain.value = level;
+    if (from > 0) {
+      const high = a.createBiquadFilter();
+      high.type = 'highpass';
+      high.frequency.value = from;
+      src.connect(high).connect(low).connect(env).connect(out ?? master);
+    } else {
+      src.connect(low).connect(env).connect(out ?? master);
+    }
+    src.start(a.currentTime + wait);
   }
 
-  /** A looping noise buffer; brown noise is soft and low, white is airy. */
-  function loopNoise(seconds, brown) {
-    const audio = ensure();
-    if (!audio) return null;
-    const frames = Math.floor(audio.sampleRate * seconds);
-    const buffer = audio.createBuffer(1, frames, audio.sampleRate);
+  /** A seam-free looping noise source: `brown` is soft and low, else airy. */
+  function loopedNoise(seconds, brown) {
+    const a = open();
+    if (!a) return null;
+    const frames = Math.floor(a.sampleRate * seconds);
+    const buffer = a.createBuffer(1, frames, a.sampleRate);
     const data = buffer.getChannelData(0);
-    let last = 0;
+    let walk = 0;
     for (let i = 0; i < frames; i += 1) {
       const white = Math.random() * 2 - 1;
-      last = (last + 0.02 * white) / 1.02;
-      data[i] = brown ? Math.max(-1, Math.min(1, last * 3.2)) : white * 0.5;
+      walk = (walk + 0.02 * white) / 1.02;
+      data[i] = brown ? Math.max(-1, Math.min(1, walk * 3.2)) : white * 0.5;
     }
-    // Taper the seam so the loop does not click every few seconds.
+    // Fade both ends into silence so the loop point is inaudible.
     const edge = Math.min(512, frames >> 3);
     for (let i = 0; i < edge; i += 1) {
-      const t = i / edge;
-      data[i] *= t;
-      data[frames - 1 - i] *= t;
+      const taper = i / edge;
+      data[i] *= taper;
+      data[frames - 1 - i] *= taper;
     }
-    const src = audio.createBufferSource();
+    const src = a.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
     src.start();
     return src;
   }
 
-  function buildBed() {
-    const audio = ensure();
-    if (!audio) return null;
-    const wind = audio.createBiquadFilter();
-    wind.type = 'bandpass';
-    wind.frequency.value = 520;
-    wind.Q.value = 0.55;
-    const windGain = audio.createGain();
-    windGain.gain.value = 0;
-    loopNoise(3.1, false).connect(wind).connect(windGain).connect(master);
+  /** Wind, drone and rumble, each behind its own gain we can ride. */
+  function makeBed() {
+    const a = open();
+    if (!a) return null;
 
-    const droneGain = audio.createGain();
+    const airFilter = a.createBiquadFilter();
+    airFilter.type = 'bandpass';
+    airFilter.frequency.value = 520;
+    airFilter.Q.value = 0.55;
+    const airGain = a.createGain();
+    airGain.gain.value = 0;
+    loopedNoise(3.1, false).connect(airFilter).connect(airGain).connect(master);
+
+    const droneGain = a.createGain();
     droneGain.gain.value = 0;
-    const droneFilter = audio.createBiquadFilter();
+    const droneFilter = a.createBiquadFilter();
     droneFilter.type = 'lowpass';
     droneFilter.frequency.value = 240;
     droneFilter.connect(droneGain).connect(master);
-    [52, 39, 78].forEach((freq, i) => {
-      const osc = audio.createOscillator();
-      osc.type = i === 1 ? 'triangle' : 'sine';
+    // Three detuned-ish partials make the drone breathe instead of humming.
+    [[52, 'sine', 0.7], [39, 'triangle', 0.7], [78, 'sine', 0.25]].forEach(([freq, wave, level]) => {
+      const osc = a.createOscillator();
+      osc.type = wave;
       osc.frequency.value = freq;
-      const mix = audio.createGain();
-      mix.gain.value = i === 2 ? 0.25 : 0.7;
+      const mix = a.createGain();
+      mix.gain.value = level;
       osc.connect(mix).connect(droneFilter);
       osc.start();
     });
 
-    const rumble = audio.createBiquadFilter();
-    rumble.type = 'lowpass';
-    rumble.frequency.value = 95;
-    const rumbleGain = audio.createGain();
+    const rumbleFilter = a.createBiquadFilter();
+    rumbleFilter.type = 'lowpass';
+    rumbleFilter.frequency.value = 95;
+    const rumbleGain = a.createGain();
     rumbleGain.gain.value = 0;
-    loopNoise(2.7, true).connect(rumble).connect(rumbleGain).connect(master);
+    loopedNoise(2.7, true).connect(rumbleFilter).connect(rumbleGain).connect(master);
 
-    return { windGain, droneGain, rumbleGain };
+    return { airGain, droneGain, rumbleGain };
   }
 
   function setAmbient(depth = 0) {
-    const audio = ensure();
-    if (!audio) return;
-    if (!bed) bed = buildBed();
+    const a = open();
+    if (!a) return;
+    if (!bed) bed = makeBed();
     if (!bed) return;
-    const mix = BED[stratumAt(Math.max(0, depth)).name] ?? BED['Topsoil Meadows'];
-    const now = audio.currentTime;
-    bed.windGain.gain.setTargetAtTime(mix.wind, now, 1.1);
+    const mix = BED_MIX[stratumAt(Math.max(0, depth)).name] ?? BED_MIX['Topsoil Meadows'];
+    const now = a.currentTime;
+    bed.airGain.gain.setTargetAtTime(mix.air, now, 1.1);
     bed.droneGain.gain.setTargetAtTime(mix.drone, now, 1.1);
-    bed.rumbleGain.gain.setTargetAtTime(mix.rumble, now, 1.1);
-    dripChance = mix.drip;
+    bed.rumbleGain.gain.setTargetAtTime(mix.deep, now, 1.1);
+    dripOdds = mix.drip;
   }
 
-  // --- the backsong ---------------------------------------------------------
+  // --- backsong -------------------------------------------------------------
 
-  function musicBus() {
-    if (!musicBuses) {
-      const audio = ensure();
-      if (!audio) return null;
-      musicBuses = [audio.createGain(), audio.createGain()];
-      for (const bus of musicBuses) {
-        bus.gain.value = 0;
-        bus.connect(master);
-      }
-      musicBuses[0].gain.value = 1;
+  function activeDeck() {
+    if (!decks) {
+      const a = open();
+      if (!a) return null;
+      decks = [a.createGain(), a.createGain()];
+      decks.forEach((g, i) => {
+        g.gain.value = i === 0 ? 1 : 0;
+        g.connect(master);
+      });
     }
-    return musicBuses[musicActive];
+    return decks[deckIndex];
   }
 
-  /** One slow pad chord: detuned voices under a soft lowpass, plus a bell. */
-  function playPad(bus, freqs, at, length, level) {
-    const audio = ctx;
+  /** A slow detuned pad chord under a soft lowpass. */
+  function chordPad(out, freqs, at, span, level) {
     for (const freq of freqs) {
-      for (const detune of [-6, 6]) {
-        const osc = audio.createOscillator();
-        const filter = audio.createBiquadFilter();
-        const g = audio.createGain();
+      for (const cents of [-6, 6]) {
+        const osc = ctx.createOscillator();
+        const low = ctx.createBiquadFilter();
+        const env = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.value = freq;
-        osc.detune.value = detune;
-        filter.type = 'lowpass';
-        filter.frequency.value = 900;
-        filter.Q.value = 0.6;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.linearRampToValueAtTime(level, at + length * 0.38);
-        g.gain.linearRampToValueAtTime(level * 0.72, at + length * 0.72);
-        g.gain.linearRampToValueAtTime(0.0001, at + length);
-        osc.connect(filter).connect(g).connect(bus);
+        osc.detune.value = cents;
+        low.type = 'lowpass';
+        low.frequency.value = 900;
+        low.Q.value = 0.6;
+        env.gain.setValueAtTime(0.0001, at);
+        env.gain.linearRampToValueAtTime(level, at + span * 0.38);
+        env.gain.linearRampToValueAtTime(level * 0.72, at + span * 0.72);
+        env.gain.linearRampToValueAtTime(0.0001, at + span);
+        osc.connect(low).connect(env).connect(out);
         osc.start(at);
-        osc.stop(at + length + 0.05);
+        osc.stop(at + span + 0.05);
       }
     }
   }
 
-  /** A short struck note for the melody: plucked attack, quick decay. */
-  function playLead(bus, freq, at, length, gain, type) {
-    const audio = ctx;
-    const osc = audio.createOscillator();
-    const filter = audio.createBiquadFilter();
-    const g = audio.createGain();
-    osc.type = type;
+  /** A plucked melody note: quick attack, quick decay. */
+  function leadNote(out, freq, at, span, level, wave) {
+    const osc = ctx.createOscillator();
+    const low = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+    osc.type = wave;
     osc.frequency.value = freq;
-    filter.type = 'lowpass';
-    filter.frequency.value = type === 'sawtooth' ? 1400 : 2400;
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(gain, at + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(filter).connect(g).connect(bus);
+    low.type = 'lowpass';
+    low.frequency.value = wave === 'sawtooth' ? 1400 : 2400;
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.exponentialRampToValueAtTime(level, at + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + span);
+    osc.connect(low).connect(env).connect(out);
     osc.start(at);
-    osc.stop(at + length + 0.03);
+    osc.stop(at + span + 0.03);
   }
 
-  /** The low root of the chord, held under the pad. */
-  function playBass(bus, freq, at, length, gain) {
-    const audio = ctx;
-    const osc = audio.createOscillator();
-    const filter = audio.createBiquadFilter();
-    const g = audio.createGain();
+  /** The held root beneath the pad. */
+  function bassNote(out, freq, at, span, level) {
+    const osc = ctx.createOscillator();
+    const low = ctx.createBiquadFilter();
+    const env = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.value = freq;
-    filter.type = 'lowpass';
-    filter.frequency.value = 320;
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.linearRampToValueAtTime(gain, at + 0.06);
-    g.gain.linearRampToValueAtTime(0.0001, at + length);
-    osc.connect(filter).connect(g).connect(bus);
+    low.type = 'lowpass';
+    low.frequency.value = 320;
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.linearRampToValueAtTime(level, at + 0.06);
+    env.gain.linearRampToValueAtTime(0.0001, at + span);
+    osc.connect(low).connect(env).connect(out);
     osc.start(at);
-    osc.stop(at + length + 0.05);
+    osc.stop(at + span + 0.05);
   }
 
-  /** The heartbeat of a stratum: a soft low thump, or a cold high tick. */
-  function playPulse(bus, freq, at, gain, high) {
-    const audio = ctx;
-    const osc = audio.createOscillator();
-    const g = audio.createGain();
+  /** The rhythmic tick: a soft thump low down, a cold ping up high. */
+  function pulse(out, freq, at, level) {
+    const high = freq > 600;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
     osc.type = high ? 'sine' : 'triangle';
     osc.frequency.setValueAtTime(freq, at);
     if (!high) osc.frequency.exponentialRampToValueAtTime(freq * 0.55, at + 0.16);
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(gain, at + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + (high ? 0.18 : 0.24));
-    osc.connect(g).connect(bus);
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.exponentialRampToValueAtTime(level, at + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + (high ? 0.18 : 0.24));
+    osc.connect(env).connect(out);
     osc.start(at);
     osc.stop(at + 0.3);
   }
 
-  /** Schedule one step of the current stratum's pattern into the active bus. */
-  function scheduleStep(at) {
-    const song = musicSong;
-    const bus = musicBus();
-    if (!bus) return;
-    const slot = musicStep % 8;
+  /** Write one step of the current pattern into the active deck. */
+  function emitStep(at) {
+    const out = activeDeck();
+    if (!out) return;
+    const song = pattern;
+    const slot = step % 8;
     if (slot === 0) {
-      const chord = song.chords[(musicStep / song.chordEvery) % song.chords.length | 0];
-      playPad(bus, chord.map((semis) => hz(song.root, semis)), at, song.step * song.chordEvery * 1.15, song.pad);
-      playBass(bus, hz(song.root, -12), at, song.step * song.chordEvery * 0.9, song.bass);
+      const pick = ((step / song.bar) | 0) % song.chords.length;
+      const chord = song.chords[pick];
+      chordPad(out, chord.map((n) => degree(song.root, n)), at, song.beat * song.bar * 1.15, song.padLevel);
+      bassNote(out, degree(song.root, -12), at, song.beat * song.bar * 0.9, song.bassLevel);
     }
-    const note = song.melody[slot];
-    if (note !== null) {
-      playLead(bus, hz(song.root, note), at, song.step * 1.7, song.leadGain, song.leadType);
-    }
-    if (song.pulse > 0 && slot % (musicSongName === 'The Magma Heart' ? 1 : 2) === 0) {
-      playPulse(bus, song.pulsePitch, at, song.pulse * 0.06, song.pulsePitch > 600);
+    const note = song.notes[slot];
+    if (note !== null) leadNote(out, degree(song.root, note), at, song.beat * 1.7, song.leadLevel, song.lead);
+    const every = patternName === 'The Magma Heart' ? 1 : 2;
+    if (song.tick > 0 && slot % every === 0) pulse(out, song.tickHz, at, song.tick * 0.06);
+  }
+
+  /** Keep about a second of music scheduled ahead of the clock. */
+  function pump() {
+    const a = ctx;
+    if (!a || !running) return;
+    while (dueAt < a.currentTime + 1.1) {
+      emitStep(dueAt);
+      dueAt += pattern.beat;
+      step += 1;
     }
   }
 
-  /** Look a little ahead of the clock and fill the buffer, then repeat. */
-  function pumpMusic() {
-    const audio = ctx;
-    if (!audio || !musicStarted) return;
-    while (musicNextAt < audio.currentTime + 1.1) {
-      scheduleStep(musicNextAt);
-      musicNextAt += musicSong.step;
-      musicStep += 1;
-    }
-  }
-
-  /** Start the backsong from a user gesture; safe to call more than once. */
+  /** Begin the backsong from a gesture; calling again just updates the depth. */
   function startMusic(depth = 0) {
-    const audio = ensure();
-    if (!audio) return;
-    const go = () => {
-      if (!musicStarted) {
-        musicStarted = true;
-        musicSong = songFor(depth);
-        musicSongName = stratumAt(Math.max(0, depth)).name;
-        musicBuses = null;
-        musicBus();
-        musicStep = 0;
-        musicNextAt = audio.currentTime + 0.15;
-        musicTimer = window.setInterval(pumpMusic, 180);
-      } else {
+    const a = open();
+    if (!a) return;
+    const begin = () => {
+      if (running) {
         setMusicDepth(depth);
+      } else {
+        running = true;
+        const here = scoreAt(depth);
+        pattern = here.pattern;
+        patternName = here.name;
+        decks = null;
+        activeDeck();
+        step = 0;
+        dueAt = a.currentTime + 0.15;
+        ticker = typeof window !== 'undefined' ? window.setInterval(pump, 180) : null;
       }
-      pumpMusic();
+      pump();
     };
-    if (audio.state === 'suspended') audio.resume().then(go).catch(() => {});
-    else go();
+    if (a.state === 'suspended') a.resume().then(begin).catch(() => {});
+    else begin();
   }
 
   /**
-   * Crossfade the backsong to the stratum the player has entered. The outgoing
-   * pattern fades over ~2.5 s while the new one fades in, so a boundary is a
-   * change of voice, never a cut.
+   * Dissolve into the pattern of the stratum the player just entered: the old
+   * deck fades out while the new one fades in over ~2.5 s.
    */
   function setMusicDepth(depth = 0) {
-    const band = stratumAt(Math.max(0, depth));
-    if (!musicStarted || band.name === musicSongName) return;
-    const audio = ctx;
-    if (!audio) return;
-    const from = musicBuses[musicActive];
-    musicActive = 1 - musicActive;
-    const to = musicBuses[musicActive];
-    const now = audio.currentTime;
+    const here = scoreAt(depth);
+    if (!running || here.name === patternName) return;
+    const a = ctx;
+    if (!a || !decks) return;
+    const from = decks[deckIndex];
+    deckIndex = 1 - deckIndex;
+    const to = decks[deckIndex];
+    const now = a.currentTime;
     from.gain.cancelScheduledValues(now);
     from.gain.setValueAtTime(from.gain.value, now);
-    from.gain.linearRampToValueAtTime(0.0001, now + 2.5);
+    from.gain.linearRampToValueAtTime(0.0001, now + HANDOVER);
     to.gain.cancelScheduledValues(now);
     to.gain.setValueAtTime(0.0001, now);
-    to.gain.linearRampToValueAtTime(1, now + 2.5);
-    musicSong = songFor(depth);
-    musicSongName = band.name;
-    musicStep = 0;
-    musicNextAt = Math.max(musicNextAt, now + 0.08);
+    to.gain.linearRampToValueAtTime(1, now + HANDOVER);
+    pattern = here.pattern;
+    patternName = here.name;
+    step = 0;
+    dueAt = Math.max(dueAt, now + 0.08);
   }
 
-  /** A single cave drip, dropped into the ambient bed at a random pitch. */
+  /** Occasionally let a cave drip fall into the bed, at a random pitch. */
   function drip() {
-    if (!ctx || !bed || ctx.state !== 'running' || Math.random() > dripChance * 0.5) return;
+    if (!ctx || !bed || ctx.state !== 'running' || Math.random() > dripOdds * 0.5) return;
     const base = 780 + Math.random() * 620;
-    tone({ freq: base, to: base * 0.42, dur: 0.16, gain: 0.03 });
-    if (Math.random() < 0.4) tone({ freq: base * 1.5, to: base * 0.6, dur: 0.1, gain: 0.014, delay: 0.07 });
+    blip({ freq: base, to: base * 0.42, dur: 0.16, level: 0.03 });
+    if (Math.random() < 0.4) blip({ freq: base * 1.5, to: base * 0.6, dur: 0.1, level: 0.014, wait: 0.07 });
   }
   if (typeof window !== 'undefined') window.setInterval(drip, 1400);
 
   return {
-    unlock: (depth = 0) => {
-      ensure();
+    /** Called from the first click: open the context and set the bed. */
+    unlock(depth = 0) {
+      open();
       setAmbient(depth);
     },
+
     startMusic,
     setMusicDepth,
     setAmbient,
+
+    /** Rock gives way: a heavy low thud and a rough, low-passed crunch. */
     dig(soft = false) {
-      // Rock and earth giving way: a heavy low thud, a rough crunch, then a
-      // few grains settling. No ringing tone, so it never reads as metal.
       const level = soft ? 0.65 : 1;
-      tone({ freq: 92, to: 44, dur: 0.19, type: 'sine', gain: 0.3 * level });
-      tone({ freq: 58, to: 38, dur: 0.13, type: 'triangle', gain: 0.14 * level, delay: 0.01 });
-      noise({ dur: 0.2, gain: 0.32 * level, cutoff: 360 });
-      noise({ dur: 0.075, gain: 0.16 * level, cutoff: 1100, highpass: 240, delay: 0.015 });
-      noise({ dur: 0.05, gain: 0.08 * level, cutoff: 700, highpass: 180, delay: 0.12 });
+      blip({ freq: 92, to: 44, dur: 0.19, wave: 'sine', level: 0.3 * level });
+      blip({ freq: 58, to: 38, dur: 0.13, wave: 'triangle', level: 0.14 * level, wait: 0.01 });
+      crunch({ dur: 0.2, level: 0.32 * level, cutoff: 360 });
+      crunch({ dur: 0.075, level: 0.16 * level, cutoff: 1100, from: 240, wait: 0.015 });
+      crunch({ dur: 0.05, level: 0.08 * level, cutoff: 700, from: 180, wait: 0.12 });
     },
+
+    /** A block set down: a soft tap of grit. */
     place() {
-      noise({ dur: 0.09, gain: 0.09, cutoff: 1200 });
-      tone({ freq: 300, to: 210, dur: 0.1, type: 'sine', gain: 0.045 });
+      crunch({ dur: 0.09, level: 0.09, cutoff: 1200 });
+      blip({ freq: 300, to: 210, dur: 0.1, level: 0.045 });
     },
+
+    /** Cloth and pitch catch, then the flame settles to a hiss. */
     torch() {
-      // Cloth and pitch catch, then the flame settles into a hiss.
-      tone({ freq: 420, to: 260, dur: 0.09, type: 'triangle', gain: 0.05 });
-      noise({ dur: 0.42, gain: 0.13, cutoff: 2400, highpass: 700 });
-      noise({ dur: 0.5, gain: 0.05, cutoff: 900, delay: 0.12 });
+      blip({ freq: 420, to: 260, dur: 0.09, wave: 'triangle', level: 0.05 });
+      crunch({ dur: 0.42, level: 0.13, cutoff: 2400, from: 700 });
+      crunch({ dur: 0.5, level: 0.05, cutoff: 900, wait: 0.12 });
     },
+
+    /** A chime per gem tier; deeper gems ring higher and fuller. */
     gem(kind) {
-      // A chime per tier: the deeper the gem, the higher and fuller its chord.
-      const chords = {
+      const chimes = {
         amber: [392, 588],
         sapphire: [494, 741, 988],
         emerald: [587, 880, 1175],
         opal: [659, 988, 1319, 1976],
       };
-      (chords[kind] ?? chords.amber).forEach((freq, i) => {
-        tone({ freq, dur: 0.55 - i * 0.06, gain: 0.095 - i * 0.015, delay: i * 0.055 });
-        tone({ freq: freq * 2, dur: 0.3, gain: 0.026, delay: 0.04 + i * 0.05 });
+      (chimes[kind] ?? chimes.amber).forEach((freq, i) => {
+        blip({ freq, dur: 0.55 - i * 0.06, level: 0.095 - i * 0.015, wait: i * 0.055 });
+        blip({ freq: freq * 2, dur: 0.3, level: 0.026, wait: 0.04 + i * 0.05 });
       });
-      if (kind === 'opal') noise({ dur: 0.5, gain: 0.04, cutoff: 5200, highpass: 2500 });
+      if (kind === 'opal') crunch({ dur: 0.5, level: 0.04, cutoff: 5200, from: 2500 });
     },
+
     hurt() {
-      tone({ freq: 120, to: 60, dur: 0.22, type: 'sawtooth', gain: 0.1 });
-      noise({ dur: 0.18, gain: 0.1, cutoff: 400 });
+      blip({ freq: 120, to: 60, dur: 0.22, wave: 'sawtooth', level: 0.1 });
+      crunch({ dur: 0.18, level: 0.1, cutoff: 400 });
     },
+
     fall() {
-      noise({ dur: 0.35, gain: 0.2, cutoff: 320 });
+      crunch({ dur: 0.35, level: 0.2, cutoff: 320 });
     },
+
     collapse() {
-      noise({ dur: 0.9, gain: 0.2, cutoff: 260 });
-      tone({ freq: 70, to: 40, dur: 0.8, type: 'triangle', gain: 0.11 });
+      crunch({ dur: 0.9, level: 0.2, cutoff: 260 });
+      blip({ freq: 70, to: 40, dur: 0.8, wave: 'triangle', level: 0.11 });
     },
+
+    /** The tremor before a cave-in: rock groans, the belt alarm pulses. */
     warn() {
-      // The tremor before a cave-in: the rock groans, the belt alarm pulses.
-      noise({ dur: 0.8, gain: 0.11, cutoff: 210 });
-      tone({ freq: 58, to: 44, dur: 0.7, type: 'sine', gain: 0.075 });
-      [0, 0.32, 0.64].forEach((delay) => tone({ freq: 880, to: 620, dur: 0.12, type: 'square', gain: 0.032, delay }));
+      crunch({ dur: 0.8, level: 0.11, cutoff: 210 });
+      blip({ freq: 58, to: 44, dur: 0.7, level: 0.075 });
+      [0, 0.32, 0.64].forEach((wait) => blip({ freq: 880, to: 620, dur: 0.12, wave: 'square', level: 0.032, wait }));
     },
+
     impact() {
-      noise({ dur: 0.16, gain: 0.1, cutoff: 460 });
-      tone({ freq: 110, to: 62, dur: 0.14, type: 'triangle', gain: 0.055 });
+      crunch({ dur: 0.16, level: 0.1, cutoff: 460 });
+      blip({ freq: 110, to: 62, dur: 0.14, wave: 'triangle', level: 0.055 });
     },
+
+    /** Heat spike: a rising hiss over a swelling low pulse. */
     lavaWarn() {
-      // Heat spike: a rising hiss over a swelling low pulse.
-      noise({ dur: 1.1, gain: 0.12, cutoff: 3200, highpass: 400 });
-      tone({ freq: 62, to: 92, dur: 1.2, type: 'sawtooth', gain: 0.055 });
-      [0, 0.4, 0.8].forEach((delay) => tone({ freq: 300, to: 420, dur: 0.2, type: 'triangle', gain: 0.03, delay }));
+      crunch({ dur: 1.1, level: 0.12, cutoff: 3200, from: 400 });
+      blip({ freq: 62, to: 92, dur: 1.2, wave: 'sawtooth', level: 0.055 });
+      [0, 0.4, 0.8].forEach((wait) => blip({ freq: 300, to: 420, dur: 0.2, wave: 'triangle', level: 0.03, wait }));
     },
+
     rumble() {
-      noise({ dur: 0.7, gain: 0.085, cutoff: 170 });
-      tone({ freq: 46, to: 34, dur: 0.65, type: 'sine', gain: 0.07 });
+      crunch({ dur: 0.7, level: 0.085, cutoff: 170 });
+      blip({ freq: 46, to: 34, dur: 0.65, level: 0.07 });
     },
+
     win() {
-      [392, 494, 587, 784].forEach((freq, i) => tone({ freq, dur: 0.9, gain: 0.085, delay: i * 0.13 }));
-      tone({ freq: 1568, dur: 1.3, gain: 0.038, delay: 0.55 });
+      [392, 494, 587, 784].forEach((freq, i) => blip({ freq, dur: 0.9, level: 0.085, wait: i * 0.13 }));
+      blip({ freq: 1568, dur: 1.3, level: 0.038, wait: 0.55 });
     },
+
     lose() {
-      [220, 175, 130].forEach((freq, i) => tone({ freq, dur: 0.7, type: 'triangle', gain: 0.095, delay: i * 0.16 }));
-      noise({ dur: 0.7, gain: 0.06, cutoff: 180, delay: 0.42 });
+      [220, 175, 130].forEach((freq, i) => blip({ freq, dur: 0.7, wave: 'triangle', level: 0.095, wait: i * 0.16 }));
+      crunch({ dur: 0.7, level: 0.06, cutoff: 180, wait: 0.42 });
     },
+
     ui() {
-      tone({ freq: 660, to: 520, dur: 0.055, type: 'triangle', gain: 0.038 });
+      blip({ freq: 660, to: 520, dur: 0.055, wave: 'triangle', level: 0.038 });
     },
   };
 }

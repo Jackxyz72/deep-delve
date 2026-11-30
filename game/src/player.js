@@ -1,4 +1,4 @@
-// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
+// Deep Delve — written fresh in the recorded recovery session of 2026-11-30.
 // The player: a small box that walks on blocks, climbs a single step without
 // jumping, falls, burns in lava and hits the floor hard. Everything here works
 // on the block grid, so it needs nothing from the renderer.

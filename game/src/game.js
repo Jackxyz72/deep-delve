@@ -1,3 +1,4 @@
+// Deep Delve — written fresh in the recorded recovery session of 2026-11-30.
 // The game itself: modes, the simulation step, digging and building, the gems
 // banked, the hearts spent, the tremor clock and the cave-ins it drops, and the
 // two ways a run can end.

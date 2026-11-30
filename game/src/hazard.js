@@ -1,4 +1,4 @@
-// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
+// Deep Delve — written fresh in the recorded recovery session of 2026-11-30.
 // The mountain's mood: below the tremor line it cycles from steady rock to a
 // building tremor to a cave-in warning, and in the Magma Heart the floor lava
 // sometimes rises. The hazard panel is drawn straight from this state.

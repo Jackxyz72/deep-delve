@@ -48,10 +48,16 @@ function runGame() {
   hud.showHud(false);
   window.__input = input;
 
-  function begin() {
-    audio.unlock(game.player.depth);
-    audio.startMusic(game.player.depth);
+  // Sound only starts once the player has touched the page: open the context,
+  // bring up the ambience and the backsong at the current depth, then click.
+  function wakeSound(depth) {
+    audio.unlock(depth);
+    audio.startMusic(depth);
     audio.ui();
+  }
+
+  function begin() {
+    wakeSound(game.player.depth);
     if (game.mode === MODE.PAUSED) game.resume();
     else game.start();
     input.requestLock();
@@ -63,18 +69,14 @@ function runGame() {
   });
   const endSheet = document.getElementById('end');
   endSheet.addEventListener('click', () => {
-    audio.unlock(0);
-    audio.startMusic(0);
-    audio.ui();
+    wakeSound(0);
     game.reset();
     input.requestLock();
   });
   hud.again.addEventListener('click', (event) => {
     // the sheet itself already restarts; keep the click from firing twice
     event.stopPropagation();
-    audio.unlock(0);
-    audio.startMusic(0);
-    audio.ui();
+    wakeSound(0);
     game.reset();
     input.requestLock();
   });

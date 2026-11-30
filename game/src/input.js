@@ -1,4 +1,4 @@
-// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
+// Deep Delve — written fresh in the recorded recovery session of 2026-11-30.
 // Input: held keys, pointer-lock mouse look, clicks for digging and building,
 // number keys for the hotbar, and a couple of one-shot actions.
 
