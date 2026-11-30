@@ -509,6 +509,7 @@ export function createGame({ seed = 7, THREE, renderer, hud, audio }) {
     if (band.name !== lastBand) {
       lastBand = band.name;
       audio.setAmbient(player.depth);
+      audio.setMusicDepth(player.depth);
       hud.callout(`NEW STRATUM — ${band.name.toUpperCase()}`, 'mint', 2800);
       hud.setComms(miraAmbient(player.depth));
       commsClock = 0;

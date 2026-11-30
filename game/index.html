@@ -270,18 +270,29 @@
   body.touch-mode .callout { white-space: normal; max-width: 88vw; text-align: center; font-size: 11px; }
   body.touch-mode #title h1 { font-size: clamp(30px, 10.5vw, 52px); letter-spacing: 0.1em; text-indent: 0.1em; }
 
-  body.touch-mode #hotbar { bottom: 236px; gap: 6px; }
-  body.touch-mode #hotbar .slot { width: 46px; height: 46px; pointer-events: auto; }
-  body.touch-mode #hotbar .slot .swatch { width: 14px; height: 14px; }
-  body.touch-mode #hotbar .slot .name { font-size: 7px; letter-spacing: 0; }
-  body.touch-mode #callouts { bottom: 292px; }
+  /* The phone hotbar is a compact, translucent dock on the right edge, above
+     the action buttons: 44 px targets, out of the centre of the view. */
+  body.touch-mode #hotbar {
+    left: auto; right: 8px; bottom: 248px; transform: none;
+    display: grid; grid-template-columns: 44px 44px; gap: 4px;
+    opacity: 0.78;
+  }
+  body.touch-mode #hotbar .slot {
+    width: 44px; height: 44px; padding: 2px; gap: 2px; pointer-events: auto;
+    background: rgba(8, 11, 18, 0.44);
+  }
+  body.touch-mode #hotbar .slot.on { background: rgba(243, 201, 105, 0.2); }
+  body.touch-mode #hotbar .slot .swatch { width: 13px; height: 13px; }
+  body.touch-mode #hotbar .slot .num { font-size: 7px; top: 1px; left: 3px; }
+  body.touch-mode #hotbar .slot .name { font-size: 6.5px; letter-spacing: 0; line-height: 1; }
+  body.touch-mode #callouts { bottom: 300px; }
 
   @media (max-height: 560px) {
     #stick { width: 110px; height: 110px; }
     #stick i { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
     #buttons button { height: 56px; }
-    body.touch-mode #hotbar { bottom: 202px; }
-    body.touch-mode #callouts { bottom: 258px; }
+    body.touch-mode #hotbar { bottom: 210px; }
+    body.touch-mode #callouts { bottom: 262px; }
   }
 </style>
 </head>

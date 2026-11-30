@@ -49,7 +49,8 @@ function runGame() {
   window.__input = input;
 
   function begin() {
-    audio.unlock();
+    audio.unlock(game.player.depth);
+    audio.startMusic(game.player.depth);
     audio.ui();
     if (game.mode === MODE.PAUSED) game.resume();
     else game.start();
@@ -62,7 +63,8 @@ function runGame() {
   });
   const endSheet = document.getElementById('end');
   endSheet.addEventListener('click', () => {
-    audio.unlock();
+    audio.unlock(0);
+    audio.startMusic(0);
     audio.ui();
     game.reset();
     input.requestLock();
@@ -70,7 +72,8 @@ function runGame() {
   hud.again.addEventListener('click', (event) => {
     // the sheet itself already restarts; keep the click from firing twice
     event.stopPropagation();
-    audio.unlock();
+    audio.unlock(0);
+    audio.startMusic(0);
     audio.ui();
     game.reset();
     input.requestLock();
