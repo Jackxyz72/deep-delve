@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // Deep Delve's tuning table in one place: the column's size, the five strata,
 // every block kind with its colour, light and material behaviour, and the
 // player's body. Lengths are in blocks (a block is one metre), time in seconds.

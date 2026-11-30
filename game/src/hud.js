@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // The HUD: objective and depth track on top, the mission ledger on the left,
 // stratum, hearts, hazard and Mira's radio on the right, the hotbar and event
 // callouts along the bottom, and the end-of-run tally sheet.

@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // World generation: the meadow and its camp, the five strata, the open shaft,
 // the spiral stair that winds around it, natural caves and chambers, the lava
 // lakes, and the Heart's chamber at the bottom. The column is built from the

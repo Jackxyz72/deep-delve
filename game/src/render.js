@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // The renderer: one shader for every block face (baked light from the world,
 // the player's own lantern, and a procedural grain per material), a dusk sky
 // dome, a depth-driven fog, the warm column of light breathing out of the shaft,

@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // Staged scenes for the screenshots: they set the player's footing and gaze,
 // light the torch, and leave the world exactly as the seed generated it.
 

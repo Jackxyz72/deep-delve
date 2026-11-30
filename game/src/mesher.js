@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // The mesher turns one chunk of blocks into triangles: only faces that touch
 // something transparent are emitted, each vertex carries the light of the air
 // around it, and each face is shaded by its direction so the world reads

@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // Touch controls: a left thumbstick for walking, a look pad over the right half
 // of the screen, and thumb buttons for the actions. Everything here writes the
 // same input state the keyboard and mouse use, so the simulation, digging,

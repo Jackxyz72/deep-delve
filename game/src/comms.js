@@ -1,3 +1,4 @@
+// DEEP DELVE — re-authored in the recovery session, 2026-11-30.
 // Mira, the delve foreman, talking the player down over the radio. Lines are
 // grouped by stratum and rotated; danger lines interrupt the rotation.
 
